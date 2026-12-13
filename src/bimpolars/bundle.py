@@ -37,12 +37,13 @@ except ImportError as error:
 
 try:
     # specklepy's builders of an element's own geometry as a DataObject, and of the
-    # material nodes to RenderMaterialProxies; private, which is why the extra pins specklepy
+    # material nodes to RenderMaterialProxies; private, which is why the extra allows only
+    # specklepy 2026.9
     from specklepy.bundle.base_projection import _geometry_object, _materials
 except ImportError as error:
     raise ImportError(
-        "bimpolars.bundle needs specklepy 2026.9.1, whose Model.to_base() it extends: "
-        f"install the extra bimpolars[speckle] ({error})"
+        "bimpolars.bundle needs specklepy 2026.9 (2026.9.1 or later), whose Model.to_base() "
+        f"it extends: install the extra bimpolars[speckle] ({error})"
     ) from error
 
 from bimpolars.speckle import SpeckleObject, bundle_folder

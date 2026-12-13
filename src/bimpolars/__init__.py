@@ -16,6 +16,7 @@ models.
 when ``read_ifc`` is first looked up, so the rest of the package works without it.
 """
 
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any
 
 from bimpolars import data
@@ -47,7 +48,8 @@ from bimpolars.speckle import read_speckle, version_objects
 if TYPE_CHECKING:
     from bimpolars.ifc import read_ifc
 
-__version__ = "0.1.0"
+__version__ = version("bimpolars")
+"""The installed version: pyproject.toml holds it, ``uv run task release`` bumps it."""
 
 __all__ = [
     "BBOX_DTYPE",
