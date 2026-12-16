@@ -55,6 +55,28 @@ shows the Sixty5 structural model read with `read_ifc` and placed on earth with
 GeoSpeckleViewer, among PDOK's 3D BAG, beside a map of the clicked element's footprint (its
 `geog`). The page is built from specklestuff's `site/` (`.github/workflows/pages.yml`).
 
+## Examples
+
+Two [marimo](https://marimo.io) notebooks in `examples/` take real models through bimpolars,
+from the test data (`bimpolars.data`):
+
+- [`sixty5_geobim.py`](examples/sixty5_geobim.py): the Sixty5 structural IFC (Strijp-S,
+  Eindhoven). It reads the IFC, defines a georeferenced BIM CRS on RD New + NAP, adds
+  footprints, LightBIM features and `geog`, and shows the model on a map, in specklewidgets'
+  GeoSpeckleViewer among the 3D BAG, and on the globe in CesiumJS.
+- [`rvt_advanced_sample_geobim.py`](examples/rvt_advanced_sample_geobim.py): Autodesk's Revit
+  Advanced Sample Project (architecture, structure, MEP and the IFC export), as Speckle
+  published it. It reads each version with `read_speckle`, lines the models up on their survey
+  points, places them in Amsterdam Noord in one georeferenced BIM CRS, combines architecture
+  and structure into one model, and writes GeoParquet.
+
+Run one from a checkout, in a sandbox that its header sets up (bimpolars from the checkout,
+specklewidgets from GitHub):
+
+```sh
+uvx marimo edit --sandbox examples/sixty5_geobim.py
+```
+
 ## Install
 
 ```sh
