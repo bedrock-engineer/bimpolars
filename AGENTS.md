@@ -14,14 +14,16 @@ A `uv` project (hatchling, `src/bimpolars/` layout, `py.typed`, Python >= 3.12).
 every commit:
 
 ```sh
-uv run pytest
-uv run mypy src
-uv run ruff check
-uv run ruff format --check
+uv run task test
+uv run task typecheck
+uv run task lint
+uv run task format --check
 ```
 
-Tests that read a model of hundreds of MB are marked `slow` and run only with
-`uv run pytest -m slow`.
+Tasks are taskipy's (`uv run task -l`), one command each, since they run in cmd.exe on
+Windows. Tests that read a model of hundreds of MB are marked `slow` and run only with
+`uv run task test -m slow`. `uv run task release` publishes to PyPI: see the README's
+Release section.
 
 ## Rules
 
