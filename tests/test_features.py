@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import geopolars as geo
 import numpy as np
 import polars as pl
 import pytest
@@ -21,11 +22,12 @@ from bimpolars import (
 )
 from bimpolars.features import _clamp, plan_outline
 from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.geometry import crs_label, geometries
 from tests.synthetic import SPATIAL, box, merged, mesh, model
 
 
 def footprints(bdf: BimDataFrame) -> list[Any]:
-    return [None if wkb is None else shapely.from_wkb(wkb) for wkb in bdf.frame["footprint"]]
+    return list(geometries(bdf.frame["footprint"]))
 
 
 def z_values(geometry: Any) -> set[float]:
@@ -38,12 +40,14 @@ def test_box_footprint_lies_at_its_storey() -> None:
     bdf = simple_features(model([*SPATIAL, column]))
     frame = bdf.frame
     assert frame.columns == [*MODEL_COLUMNS, *FEATURE_COLUMNS]
-    assert frame.schema["footprint"] == FOOTPRINT_DTYPE
+    assert isinstance(frame.schema["footprint"], FOOTPRINT_DTYPE)
+    assert crs_label(frame.schema["footprint"]) == crs_label(frame.schema["bbox"])
     assert frame.schema["footprint_ref"] == pl.String
     assert frame["footprint_ref"].to_list() == [None, None, None, "storey"]
     assert frame["footprint"].null_count() == 3
     footprint = footprints(bdf)[3]
-    assert footprint.geom_type == "Polygon"
+    assert footprint.geom_type == "MultiPolygon"
+    assert len(footprint.geoms) == 1
     assert footprint.has_z
     assert footprint.area == 500 * 800
     assert footprint.bounds == (10, 20, 510, 820)
@@ -77,8 +81,9 @@ def test_parts_and_holes_survive() -> None:
     assert multi.geom_type == "MultiPolygon"
     assert len(multi.geoms) == 2
     assert multi.area == 200
-    assert holed.geom_type == "Polygon"
-    assert len(holed.interiors) == 1
+    assert holed.geom_type == "MultiPolygon"
+    assert len(holed.geoms) == 1
+    assert len(holed.geoms[0].interiors) == 1
     assert holed.area == 30 * 30 - 10 * 10
     assert z_values(multi) == z_values(holed) == {3000.0}
     assert shapely.is_valid(multi) and shapely.is_valid(holed)
@@ -89,10 +94,9 @@ def test_vertical_mesh_has_an_empty_footprint() -> None:
     quad["mesh"] = mesh([[0, 0, 0], [10, 0, 0], [10, 0, 5], [0, 0, 5]], [[0, 1, 2], [0, 2, 3]])
     bdf = simple_features(model([*SPATIAL, quad]))
     assert bdf.frame["footprint"].null_count() == 3
-    footprint = footprints(bdf)[3]
-    assert footprint.is_empty
-    assert footprint.geom_type == "Polygon"
-    assert footprint.has_z
+    assert footprints(bdf)[3].is_empty
+    wkt = bdf.frame.select(geo.to_wkt("footprint").ext.storage())["footprint"]
+    assert wkt[3] == "MULTIPOLYGON Z EMPTY"
     assert bdf.frame["footprint_ref"][3] == "storey"
 
 
@@ -204,14 +208,14 @@ def check_footprints(bdf: BimDataFrame) -> pl.DataFrame:
     )
     assert frame["footprint_ref"].null_count() == frame["mesh"].null_count()
     with_mesh = frame.filter(pl.col("mesh").is_not_null())
-    geometries = shapely.from_wkb(with_mesh["footprint"].to_numpy())
-    assert shapely.is_valid(geometries).all()
-    assert shapely.has_z(geometries).all()
-    assert set(shapely.get_type_id(geometries)) <= {3, 6}
-    bounds = shapely.bounds(geometries)
-    box = with_mesh["bbox"].struct.unnest()
-    inside = bounds[~shapely.is_empty(geometries)]
-    boxes = box.filter(~pl.Series(shapely.is_empty(geometries)))
+    shapes = geometries(with_mesh["footprint"])
+    assert shapely.is_valid(shapes).all()
+    assert shapely.has_z(shapes[~shapely.is_empty(shapes)]).all()
+    assert set(shapely.get_type_id(shapes)) == {6}
+    bounds = shapely.bounds(shapes)
+    box = with_mesh["bbox"].ext.storage().struct.unnest()
+    inside = bounds[~shapely.is_empty(shapes)]
+    boxes = box.filter(~pl.Series(shapely.is_empty(shapes)))
     assert (inside[:, 0] >= boxes["xmin"].to_numpy()).all()
     assert (inside[:, 1] >= boxes["ymin"].to_numpy()).all()
     assert (inside[:, 2] <= boxes["xmax"].to_numpy()).all()
@@ -224,11 +228,11 @@ def check_footprints(bdf: BimDataFrame) -> pl.DataFrame:
     expected_z = (
         pl.when(pl.col("level").is_not_null())
         .then(pl.col("level"))
-        .otherwise(pl.col("bbox").struct.field("zmin"))
+        .otherwise(pl.col("bbox").ext.storage().struct.field("zmin"))
     )
     refs = refs.with_columns(expected_ref=expected_ref, expected_z=expected_z)
     assert refs.filter(pl.col("footprint_ref") != pl.col("expected_ref")).is_empty()
-    coordinates = shapely.get_coordinates(geometries, include_z=True, return_index=True)
+    coordinates = shapely.get_coordinates(shapes, include_z=True, return_index=True)
     z_per_row = pl.DataFrame({"row": coordinates[1], "z": coordinates[0][:, 2]}).group_by("row")
     z_range = z_per_row.agg(pl.col("z").min().alias("zmin"), pl.col("z").max().alias("zmax"))
     z_range = z_range.sort("row")
@@ -236,9 +240,9 @@ def check_footprints(bdf: BimDataFrame) -> pl.DataFrame:
     assert z_range["zmin"].to_numpy() == pytest.approx(expected)
     assert z_range["zmax"].to_numpy() == pytest.approx(expected)
     return with_mesh.select("id", "name", "class", "container", "footprint_ref").with_columns(
-        geom_type=pl.Series(shapely.get_type_id(geometries)),
-        area=pl.Series(shapely.area(geometries)),
-        empty=pl.Series(shapely.is_empty(geometries)),
+        parts=pl.Series(shapely.get_num_geometries(shapes)),
+        area=pl.Series(shapely.area(shapes)),
+        empty=pl.Series(shapely.is_empty(shapes)),
     )
 
 
@@ -247,7 +251,7 @@ def test_sixty5_structural_footprints(sixty5_structural_features: BimDataFrame) 
     assert len(measures) == 2647
     # Openings carry the mesh of their void and are outlined like any other mesh
     assert len(measures.filter(pl.col("class") == "IfcOpeningElement")) == 1284
-    assert dict(measures["geom_type"].value_counts().iter_rows()) == {3: 2644, 6: 3}
+    assert (measures["parts"] > 1).sum() == 3
     assert not measures["empty"].any()
     assert measures["area"].min() > 0
     # Every element sits in a storey with an elevation, so every footprint lies at its storey
@@ -275,7 +279,7 @@ def test_sixty5_prefab_facade_footprints() -> None:
     assert len(measures) == 1055
     # One Jordahl console is two parts that touch along an edge in plan, up to rounding: the
     # faces that bridged them have a plan area of 7e-10 and are slivers
-    assert dict(measures["geom_type"].value_counts().iter_rows()) == {3: 1054, 6: 1}
+    assert (measures["parts"] > 1).sum() == 1
     assert not measures["empty"].any()
     assert measures.filter(pl.col("footprint_ref") != pl.col("container")).is_empty()
 
@@ -290,6 +294,6 @@ def test_sixty5_architectural_footprints() -> None:
     bdf = simple_features(bdf.with_frame(bdf.frame.drop("properties")))
     measures = check_footprints(bdf)
     assert len(measures) == 16_760
-    assert dict(measures["geom_type"].value_counts().iter_rows()) == {3: 15_697, 6: 1063}
+    assert (measures["parts"] > 1).sum() == 1063
     assert measures["empty"].sum() == 3
     assert measures.filter(~pl.col("empty"))["area"].min() > 0

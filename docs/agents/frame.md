@@ -1,50 +1,60 @@
 # The frame: rows and columns
 
-A `BimDataFrame` (`src/bimpolars/frame.py`) is a polars DataFrame with one row per element and
-the BIM CRS of each row in its `bim_crs` column, parsed as PROJJSON (`bdf.projjson`) and as a
-`pyproj.CRS` (`bdf.crs`). The readers fill the columns in `MODEL_COLUMNS`, `bim_crs` last;
-`simple_features` adds the `FEATURE_COLUMNS` ([features.md](features.md)), `lightbim=True`
-the `LIGHTBIM_COLUMNS` ([lightbim.md](lightbim.md)) and `geobim.with_geog` the `geog` column
-([geobim.md](geobim.md)).
+A `BimDataFrame` (`src/bimpolars/frame.py`) wraps a geopolars DataFrame with one row per
+element. Its geometry columns are geopolars dtypes that name the BIM CRS, parsed as PROJJSON
+(`bdf.projjson`) and as a `pyproj.CRS` (`bdf.crs`). The readers fill the columns in
+`MODEL_COLUMNS`; `simple_features` adds the `FEATURE_COLUMNS` ([features.md](features.md)),
+`lightbim=True` the `LIGHTBIM_COLUMNS` ([lightbim.md](lightbim.md)) and `geobim.with_geog`
+the `geog` column ([geobim.md](geobim.md)).
 
-## The bim_crs column
+## Geometry columns and the CRS
 
-- `bim_crs` (`frame.CRS_COLUMN`) is the one place the CRS lives (#42): the wrapper keeps none.
-  It holds compact PROJJSON text (`frame.crs_text`) and covers `mesh`, `bbox`, `native_geom`,
-  `elevation`, `footprint` and `lightbim`, never `geog` (OGC:CRS84h).
-- Its dtype is `pl.Categorical` (`frame.CRS_DTYPE`); the constructor casts a String column.
-  A String column read back from Parquet holds a copy per row: 428 MB for 200,000 rows of
-  EPSG:7415's 2.2 kB PROJJSON, against 2.3 MB as a Categorical, and its `unique()` is about
-  25 times slower.
-- The constructor checks that pyproj reads every value (`frame._crs_of`, which parses a text
-  once per process), so a display never meets text that is no CRS.
-- `bdf.projjson` and `bdf.crs` read the column on every call, with no cache on the wrapper:
-  an in-place polars method (`extend`, `insert_column`) changes the frame under it. Values
-  that pyproj reads as exactly the same CRS (`is_exact_same`, not `==`, which calls two
-  engineering CRSs that differ only by name equal) count as one. They raise a ValueError that
-  names the CRSs when the column holds several, has nulls, or the frame has no rows (a filter
-  that matches nothing). Code that needs the CRS reads them, and so refuses a mixed frame;
-  code that only carries rows (`simple_features`) does not, and a frame without rows goes
-  through `to_crs`, `with_geog` and `write_parquet` (with a null GeoParquet `crs`) unchanged.
-- Code that builds a frame keeps `bim_crs` and wraps it with `BimDataFrame(frame)`;
-  `frame.with_crs_column` puts one CRS on every row (the constructor, `set_crs`, `to_crs`),
-  after the last model column when the frame has none yet, so a layout-1 file and a fresh
-  model get one column order. `concat` stacks models and keeps each row's CRS.
-- `__getattr__` and `__getitem__` hand polars through and wrap a DataFrame result whose
-  `bim_crs` is still Categorical (`null_count`, `describe` and `implode` turn it into
-  something else and come back as polars); `__contains__` and `__iter__` go over the
-  columns, like polars; `__arrow_c_stream__` serves `pl.DataFrame(bdf)`, pyarrow and DuckDB.
-  The public functions take a polars DataFrame with `bim_crs` too (`frame.as_bim_dataframe`),
-  because `pipe` and a `group_by` loop hand out plain frames.
+- geopolars keeps the CRS in a column's dtype (the GeoArrow extension metadata,
+  `{"crs": ...}`), one CRS per column, compared as text (#51). bimpolars writes it as compact
+  PROJJSON (`crs.crs_text`), so one CRS always gets one text and models in it stack.
+  `src/bimpolars/geometry.py` holds the columns and their types (`GEOMETRY_TYPES`):
+  `bbox` is a `geopolars.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
+  and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
+- `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
+  CRS fresh from a reader; `geog` always carries OGC:CRS84h (`geometry.GEOG_CRS`). `mesh`,
+  `native_geom` and `elevation` have no geopolars type and are in the BIM CRS of `bbox`.
+  A frame needs one of the three for its CRS: the constructor refuses a frame without.
+- One frame, one BIM CRS. The constructor refuses columns that name different CRSs; `concat`
+  refuses models in different CRSs, after relabelling those that pyproj reads as exactly the
+  same (`is_exact_same`, not `==`, which calls two engineering CRSs that differ only by name
+  equal). Models in several CRSs are several frames; `geog` of all of them stacks with
+  `pl.concat` and writes with `geoparquet.write_geoparquet` (a web map).
+- The constructor takes the geometry columns as geopolars columns, or as bimpolars kept them
+  before #51 (`geometry.labelled`): ISO WKB in `Binary`, `bbox` as a plain `BBOX_DTYPE`
+  Struct, the CRS in a `bim_crs` column (`frame.CRS_COLUMN`, layout 2: read, dropped, never
+  written) or given. The frame's own label wins over the same CRS given in another form, so
+  nothing relabels. It checks that pyproj reads the label (`frame._crs_of`, once per text).
+- `bdf.projjson` and `bdf.crs` read the dtypes on every call (`frame.bim_crs_text`), with no
+  cache on the wrapper: an in-place polars method (`drop_in_place`) changes the frame under
+  it. An empty frame keeps its CRS, so it goes through `to_crs`, `with_geog` and
+  `write_parquet` like any other.
+- polars refuses `.struct` on a `BoxXYZ`: read the bounds with
+  `pl.col("bbox").ext.storage().struct.field("xmin")`. Code that works on coordinates with
+  shapely and numpy takes `geometry.as_wkb(frame)` (WKB and the plain Struct), and
+  `geometry.labelled` / `frame.with_bim_crs` put the types and the CRS back.
+- `__getattr__` and `__getitem__` hand polars through and wrap a DataFrame result that still
+  has `bbox`, `footprint` or `lightbim` as its geopolars type with a CRS (`null_count`,
+  `describe`, `implode` and `geopolars.to_wkt` turn it into something else and come back as
+  polars); `__contains__` and `__iter__` go over the columns, like polars;
+  `__arrow_c_stream__` serves `pl.DataFrame(bdf)`, pyarrow and DuckDB, the GeoArrow
+  extension metadata included. The public functions take a polars DataFrame with labelled
+  geometry too (`frame.as_bim_dataframe`), because `pipe` and a `group_by` loop hand out
+  plain frames.
   marimo picks a table by `isinstance` or narwhals and ignores the Arrow stream, so
   `__narwhals_dataframe__` hands narwhals the compliant frame of `nw.from_native(frame)`.
   narwhals has no public way for a wrapper to do that, so it reads the private
   `_compliant_frame`; `test_narwhals_and_marimo_tables_read_the_frame` pins it. A cell whose
   output is `bdf` shows `_display_`: the CRS name above a table whose `format_mapping` shows
-  `bim_crs` as CRS names and the WKB columns as WKT (`repr` and `_repr_html_` show the names
-  too); the values stay PROJJSON and WKB, so a selection wraps again with `BimDataFrame`.
-- Parquet layout 2: the `bimpolars` metadata entry is `{"version": 2}` and the CRS is in the
-  column; a file of layout 1 (`{"version": 1, "crs": ...}`) gets the column on read.
+  the geometry columns as WKT (`geometry.wkt_of`: marimo hands it WKB bytes for `Wkb` and
+  nested `{x, y, z}` dicts for a native type); `repr` and `_repr_html_` name the CRS too.
+- Parquet layout 3: the `bimpolars` metadata entry is `{"version": 3}` and the CRS is in the
+  dtypes; `footprint`, `lightbim` and `geog` go to disk as `Wkb` and come back as their
+  types. Files of layout 2 (`bim_crs` column) and 1 (`{"version": 1, "crs": ...}`) still read.
 
 ## Rows
 

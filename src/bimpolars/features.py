@@ -1,27 +1,29 @@
-"""Simple features of BIM elements: the plan footprint of every mesh, as WKB.
+"""Simple features of BIM elements: the plan footprint of every mesh, as a geopolars column.
 
 A ``BimDataFrame`` fresh from a reader has its geometry as meshes. The GIS side
 of a project wants each element as a simple feature: here its footprint, the outline of the
 mesh in plan, placed flat at the level of the storey the element belongs to. The footprint is a
-``POLYGON Z`` or ``MULTIPOLYGON Z`` in the BIM CRS, stored as ISO WKB in a Binary column so
-that the frame writes as GeoParquet (see ``bimpolars.geoparquet``).
+``geopolars.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
+and the frame writes as GeoParquet (see ``bimpolars.geoparquet``).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+import geopolars as geo
 import numpy as np
 import polars as pl
 import shapely
 import shapely.errors
 
-from bimpolars.frame import BimDataFrame, as_bim_dataframe
-from bimpolars.geoparquet import GEOG_COLUMN
+from bimpolars.frame import BimDataFrame, as_bim_dataframe, bim_crs_text
+from bimpolars.geometry import FOOTPRINT_COLUMN, GEOG_COLUMN, from_geometries
 from bimpolars.mesh import mesh_arrays
 
-FOOTPRINT_DTYPE = pl.Binary
-"""The dtype of the ``footprint`` column: ISO WKB with Z coordinates."""
+FOOTPRINT_DTYPE = geo.MultiPolygonXYZ
+"""The geopolars type of the ``footprint`` column, labelled with the BIM CRS:
+``FOOTPRINT_DTYPE(crs=bimpolars.crs.crs_text(bdf.projjson))`` is its dtype."""
 
 FEATURE_COLUMNS: tuple[str, ...] = ("footprint_ref", "footprint")
 """The columns ``simple_features`` adds, in order."""
@@ -40,11 +42,11 @@ def simple_features(
 
     Two columns are added (or replaced):
 
-    - ``footprint``: the mesh's outline in plan as ``POLYGON Z`` or ``MULTIPOLYGON Z`` in the
-      BIM CRS, encoded as ISO WKB (``FOOTPRINT_DTYPE``). It is the union of the mesh's
+    - ``footprint``: the mesh's outline in plan, a ``geopolars.MultiPolygonXYZ``
+      (``FOOTPRINT_DTYPE``) labelled with the BIM CRS. It is the union of the mesh's
       triangles projected to the XY plane, so holes and separate parts survive, lying flat at
       the elevation of the ``footprint_ref`` row. A mesh whose triangles are all vertical has
-      no plan area and gets ``POLYGON Z EMPTY``; a row without a mesh gets null. Every mesh
+      no plan area and gets ``MULTIPOLYGON Z EMPTY``; a row without a mesh gets null. Every mesh
       is outlined, an ``IfcOpeningElement``'s void included: filter openings out first for a
       plan of the elements, keeping the spatial rows.
     - ``footprint_ref``: the ``id`` of the row whose level the footprint lies at: the row's
@@ -81,7 +83,8 @@ def simple_features(
     """
     if kind is not None and not lightbim:
         raise ValueError("kind decides the LightBIM kind: pass lightbim=True with it")
-    frame = as_bim_dataframe(bdf).frame
+    bdf = as_bim_dataframe(bdf)
+    frame = bdf.frame
     missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
     if missing:
         raise ValueError(f"simple_features needs the columns {', '.join(missing)}")
@@ -96,7 +99,7 @@ def simple_features(
             "filtering the elements"
         )
     ref = _footprint_ref(frame)
-    footprints = _footprints(frame["mesh"], ref["z"])
+    footprints = _footprints(frame["mesh"], ref["z"], bim_crs_text(frame))
     frame = frame.drop(GEOG_COLUMN, strict=False).with_columns(ref["footprint_ref"], footprints)
     if lightbim:
         # Imported here: bimpolars.lightbim builds on plan_outline below
@@ -113,7 +116,7 @@ def _footprint_ref(frame: pl.DataFrame) -> pl.DataFrame:
         "id",
         "container",
         has_mesh=pl.col("mesh").is_not_null(),
-        zmin=pl.col("bbox").struct.field("zmin"),
+        zmin=pl.col("bbox").ext.storage().struct.field("zmin"),
     ).join(levels, on="container", how="left", validate="m:1", maintain_order="left")
     at_container = pl.col("container_elevation").is_not_null()
     return joined.select(
@@ -126,15 +129,14 @@ def _footprint_ref(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _footprints(mesh: pl.Series, z: pl.Series) -> pl.Series:
-    """The ``footprint`` column: the plan outline of every mesh, flat at ``z``, as WKB."""
+def _footprints(mesh: pl.Series, z: pl.Series, crs: str) -> pl.Series:
+    """The ``footprint`` column: the plan outline of every mesh, flat at ``z``, in ``crs``."""
     arrays = mesh_arrays(mesh)
     outlines = np.full(len(mesh), None, dtype=object)
     for row in arrays.present:
         outlines[row] = plan_outline(*arrays.row(row))
     heights = z.fill_null(0.0).cast(pl.Float64).to_numpy()
-    wkb = shapely.to_wkb(shapely.force_3d(outlines, z=heights), flavor="iso")
-    return pl.Series("footprint", wkb.tolist(), dtype=FOOTPRINT_DTYPE)
+    return from_geometries(FOOTPRINT_COLUMN, shapely.force_3d(outlines, z=heights), crs)
 
 
 def plan_outline(vertices: np.ndarray, faces: np.ndarray) -> shapely.Geometry:

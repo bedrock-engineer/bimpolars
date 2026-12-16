@@ -13,8 +13,8 @@ import shapely
 from bimpolars import BimDataFrame, read_parquet, simple_features
 from bimpolars.crs import CRS84H
 from bimpolars.frame import METADATA_KEY
+from bimpolars.geometry import GEOG_CRS, crs_label, from_geometries
 from bimpolars.geoparquet import (
-    COLUMN_CRS,
     GEO_METADATA_KEY,
     GEOMETRY_COLUMNS,
     GEOPARQUET_VERSION,
@@ -34,18 +34,18 @@ def small() -> BimDataFrame:
 
 
 def test_a_frame_without_geometry_has_no_geo_metadata(small: BimDataFrame) -> None:
-    assert geo_metadata(small.frame.drop("footprint"), small.projjson) is None
+    assert geo_metadata(small.frame.drop("footprint")) is None
 
 
 def test_geo_metadata(small: BimDataFrame) -> None:
-    geo = geo_metadata(small.frame, small.projjson)
+    geo = geo_metadata(small.frame)
     assert geo is not None
     assert geo["version"] == GEOPARQUET_VERSION
     assert geo["primary_column"] == "footprint"
     assert list(geo["columns"]) == ["footprint"]
     column = geo["columns"]["footprint"]
     assert column["encoding"] == "WKB"
-    assert column["geometry_types"] == ["Polygon Z"]
+    assert column["geometry_types"] == ["MultiPolygon Z"]
     assert column["crs"] == small.projjson
     assert column["bbox"] == [-1000.0, -1000.0, 1000.0, 1000.0]
     assert column["covering"] == {
@@ -68,15 +68,13 @@ def lon_lat_square(lon: float, lat: float, z: float, size: float = 1e-5) -> shap
 def with_geog_column(
     small: BimDataFrame, geometries: list[shapely.Geometry | None]
 ) -> pl.DataFrame:
-    wkb = [None if g is None else shapely.to_wkb(g, flavor="iso") for g in geometries]
-    return small.frame.with_columns(pl.Series("geog", wkb, dtype=pl.Binary))
+    return small.frame.with_columns(from_geometries("geog", geometries, GEOG_CRS))
 
 
 def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path: Path) -> None:
     """A geog column (bimpolars.geobim.with_geog) comes first, in OGC:CRS84h, with the bounds
     of its own coordinates and without the model-CRS bbox as its covering."""
     assert GEOMETRY_COLUMNS == ("geog", "footprint", "lightbim")
-    assert COLUMN_CRS == {"geog": CRS84H}
     squares = [
         None,
         None,
@@ -85,13 +83,14 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path
         lon_lat_square(5.47, 51.45, 61.0),
     ]
     frame = with_geog_column(small, squares)
-    geo = geo_metadata(frame, small.projjson)
+    assert crs_label(frame.schema["geog"]) == GEOG_CRS
+    geo = geo_metadata(frame)
     assert geo is not None
     assert geo["primary_column"] == "geog"
     assert list(geo["columns"]) == ["geog", "footprint"]
     geog = geo["columns"]["geog"]
     assert geog["encoding"] == "WKB"
-    assert geog["geometry_types"] == ["Polygon Z"]
+    assert geog["geometry_types"] == ["MultiPolygon Z"]
     assert geog["crs"] == CRS84H
     assert geog["bbox"] == pytest.approx([5.46, 51.44, 5.47001, 51.45001])
     assert "covering" not in geog
@@ -102,23 +101,19 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path
     json.dumps(geo)
 
     # Without a geometry, or with empty ones only, geog has no bounds
-    nothing = geo_metadata(with_geog_column(small, [None] * 5), small.projjson)
+    nothing = geo_metadata(with_geog_column(small, [None] * 5))
     assert nothing is not None and "bbox" not in nothing["columns"]["geog"]
     assert nothing["columns"]["geog"]["geometry_types"] == []
     empty = shapely.from_wkt("POLYGON Z EMPTY")
-    empties = geo_metadata(
-        with_geog_column(small, [None, None, None, empty, empty]), small.projjson
-    )
+    empties = geo_metadata(with_geog_column(small, [None, None, None, empty, empty]))
     assert empties is not None and "bbox" not in empties["columns"]["geog"]
-    assert empties["columns"]["geog"]["geometry_types"] == ["Polygon Z"]
+    assert empties["columns"]["geog"]["geometry_types"] == ["MultiPolygon Z"]
     # An empty geometry next to a real one does not widen the bounds
-    mixed = geo_metadata(
-        with_geog_column(small, [None, None, None, squares[3], empty]), small.projjson
-    )
+    mixed = geo_metadata(with_geog_column(small, [None, None, None, squares[3], empty]))
     assert mixed is not None
     assert mixed["columns"]["geog"]["bbox"] == pytest.approx([5.46, 51.44, 5.46001, 51.44001])
     # geog alone is a GeoParquet geometry too
-    alone = geo_metadata(frame.drop("footprint"), small.projjson)
+    alone = geo_metadata(frame.drop("footprint"))
     assert alone is not None and list(alone["columns"]) == ["geog"]
 
     # Written, read back, and read by geopandas with geog as the active geometry
@@ -139,19 +134,19 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path
 
 
 def test_geo_metadata_without_a_bbox_column(small: BimDataFrame) -> None:
-    geo = geo_metadata(small.frame.drop("bbox"), small.projjson)
+    geo = geo_metadata(small.frame.drop("bbox"))
     assert geo is not None
     column = geo["columns"]["footprint"]
     assert "covering" not in column
-    assert "bbox" not in column
+    assert column["bbox"] == [-1000.0, -1000.0, 1000.0, 1000.0]  # of its own coordinates
     renamed = small.frame.with_columns(
-        pl.col("bbox").struct.rename_fields(["a", "b", "c", "d", "e", "f"])
+        pl.col("bbox").ext.storage().struct.rename_fields(["a", "b", "c", "d", "e", "f"])
     )
-    geo = geo_metadata(renamed, small.projjson)
+    geo = geo_metadata(renamed)
     assert geo is not None
     assert "covering" not in geo["columns"]["footprint"]
-    with pytest.raises(TypeError, match="Binary"):
-        geo_metadata(small.frame.with_columns(footprint=pl.lit("POLYGON EMPTY")), small.projjson)
+    with pytest.raises(TypeError, match="geopolars geometry"):
+        geo_metadata(small.frame.with_columns(footprint=pl.lit("POLYGON EMPTY")))
 
 
 def test_wkb_geometry_types() -> None:
@@ -187,11 +182,11 @@ def test_write_parquet_writes_geoparquet(small: BimDataFrame, tmp_path: Path) ->
     path = tmp_path / "small.parquet"
     small.write_parquet(path)
     metadata = pl.read_parquet_metadata(path)
-    assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small.frame, small.projjson)
-    assert json.loads(metadata[METADATA_KEY]) == {"version": 2}
+    assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small.frame)
+    assert json.loads(metadata[METADATA_KEY]) == {"version": 3}
     back = read_parquet(path)
     assert back.equals(small)
-    assert back.frame.schema["footprint"] == pl.Binary
+    assert back.frame.schema == small.frame.schema
     plain = tmp_path / "plain.parquet"
     small.with_frame(small.frame.drop("footprint", "footprint_ref")).write_parquet(plain)
     assert GEO_METADATA_KEY not in pl.read_parquet_metadata(plain)
@@ -220,7 +215,7 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
     assert gdf.crs.axis_info[0].unit_name == "millimetre"
     assert gdf.geometry.isna().sum() == 40
     assert gdf.geometry.dropna().has_z.all()
-    assert set(gdf.geometry.dropna().geom_type) == {"Polygon", "MultiPolygon"}
+    assert set(gdf.geometry.dropna().geom_type) == {"MultiPolygon"}
     # The bbox covering: a window of 5 m around a column of the first storey
     frame = sixty5_structural_features.frame
     column = frame.filter(pl.col("class") == "IfcColumn").row(0, named=True)["bbox"]
@@ -231,7 +226,7 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
         column["ymax"] + 5000,
     )
     in_window = geopandas.read_parquet(path, columns=columns, bbox=window)
-    bbox = pl.col("bbox").struct
+    bbox = pl.col("bbox").ext.storage().struct
     expected = frame.filter(
         (bbox.field("xmin") <= window[2])
         & (bbox.field("ymin") <= window[3])
@@ -260,7 +255,7 @@ def test_duckdb_spatial_reads_the_footprints(
         f"SELECT ST_GeometryType(footprint) AS type, count(*) AS n FROM {source} "
         "WHERE footprint IS NOT NULL GROUP BY 1"
     ).fetchall()
-    assert {str(kind): n for kind, n in types} == {"POLYGON": 2644, "MULTIPOLYGON": 3}
+    assert {str(kind): n for kind, n in types} == {"MULTIPOLYGON": 2647}
     nulls = connection.execute(f"SELECT count(*) FROM {source} WHERE footprint IS NULL")
     assert nulls.fetchone() == (40,)
     covered = connection.execute(

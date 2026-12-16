@@ -86,7 +86,7 @@ def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True
 
     Args:
         bdf (BimDataFrame | pl.DataFrame): A BimDataFrame with the ``mesh`` column (and ``class``,
-            to leave openings out), or a polars DataFrame with those and ``bim_crs``, in one CRS.
+            to leave openings out), or a polars DataFrame that ``bimpolars.BimDataFrame`` takes.
         normals (bool): Whether to write normals. With them every triangle gets its own three
             vertices with the face normal, so the glb is flat shaded in every viewer and holds
             three vertices per face of the ``mesh`` column (the meshes share vertices between

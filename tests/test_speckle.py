@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import geopolars as geo
 import numpy as np
 import polars as pl
 import pytest
@@ -16,7 +17,6 @@ import shapely
 import shapely.errors
 
 from bimpolars import (
-    BBOX_DTYPE,
     MESH_DTYPE,
     BimDataFrame,
     data,
@@ -28,6 +28,7 @@ from bimpolars import (
 )
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.geometry import geometries
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET
 from tests.speckle_helpers import INSTANCE_TYPE, faces_by_row, own_geometry_and_placements
 from tests.synthetic import run_without, style_faces
@@ -96,7 +97,7 @@ def values(bdf: BimDataFrame, pset: str, key: str) -> pl.Series:
 
 
 def extent(frame: pl.DataFrame) -> np.ndarray:
-    bbox = pl.col("bbox").struct
+    bbox = pl.col("bbox").ext.storage().struct
     return np.array(
         frame.select(
             bbox.field("xmin").min(),
@@ -155,7 +156,7 @@ def test_columns_and_crs(arch: BimDataFrame) -> None:
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
     assert frame.schema["mesh"] == MESH_DTYPE
-    assert frame.schema["bbox"] == BBOX_DTYPE
+    assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
     assert frame.schema["native_geom"] == pl.Null
     assert arch.projjson["type"] == "EngineeringCRS"
     assert arch.projjson["name"] == "advanced_sample_project_arch model coordinates"
@@ -271,7 +272,7 @@ def test_own_geometry_and_placements(
     with_faces, without_faces = faces_by_row(arch.frame), faces_by_row(without.frame)
     assert all(with_faces[base] - without_faces[base] == 76 for base in walls)
     # the body spans z 11,400..12,000 (as in the IFC); the cap sits on top, up to 12,066
-    z = pl.col("bbox").struct
+    z = pl.col("bbox").ext.storage().struct
     body = without.frame.filter(pl.col("id").is_in(walls))
     assert body.select(z.field("zmin").min(), z.field("zmax").max()).row(0) == pytest.approx(
         (11400.0, 12000.0), abs=0.5
@@ -433,8 +434,8 @@ def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
         on="guid",
     )
     assert len(matched) == 5412
-    ours = np.array(matched.select(pl.col("bbox").struct.unnest()).rows()) + shift
-    theirs = np.array(matched.select(pl.col("ifc_bbox").struct.unnest()).rows())
+    ours = np.array(matched.select(pl.col("bbox").ext.storage().struct.unnest()).rows()) + shift
+    theirs = np.array(matched.select(pl.col("ifc_bbox").ext.storage().struct.unnest()).rows())
     deviation = np.abs(ours - theirs).max(axis=1)
     # Revit's IFC export tessellates wall ends, openings and family instances differently
     # from the bundle, by up to 322 mm: the parapet walls, whose placed cap overruns the wall
@@ -516,8 +517,13 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     stair = features.frame.filter(pl.col("id") == MEP_STAIR)
     assert stair["name"].to_list() == ["Stairs - Massiv - Stufen Naturstein"]
     assert len(stair["mesh"][0]["faces"]) // 3 == 720
-    outline = shapely.from_wkb(stair["footprint"][0])
-    assert outline.geom_type == "Polygon" and outline.is_valid and outline.area > 1e7
+    outline = geometries(stair["footprint"])[0]
+    assert (
+        outline.geom_type == "MultiPolygon"
+        and len(outline.geoms) == 1
+        and outline.is_valid
+        and outline.area > 1e7
+    )
 
 
 def test_parquet_round_trip(structural: BimDataFrame, tmp_path: Path) -> None:

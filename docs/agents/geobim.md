@@ -3,7 +3,7 @@
 `src/bimpolars/geobim.py` georeferences a model: `georeferenced_bim_crs`, `set_crs`, `to_crs`,
 `with_geog`, `affine_transformation` and `linearized_site_to_ecef`, all exported at the top
 level too. pyproj is a core dependency: every CRS argument goes through `crs.resolve_crs`, and
-a model stores its CRS as PROJJSON text in `bim_crs` ([frame.md](frame.md)).
+a model stores its CRS as PROJJSON text in its geometry dtypes ([frame.md](frame.md)).
 
 ## CRSs
 
@@ -12,13 +12,28 @@ a model stores its CRS as PROJJSON text in `bim_crs` ([frame.md](frame.md)).
   CRS"`; files written before #42 say `"{name} site CRS"`, which is only a label). The
   compound CRS (EPSG:7415) is a parameter of it, not a column. "Site" is left for the site
   origin.
-- `set_crs` rewrites `bim_crs` and no coordinate, also on a mixed frame. `to_crs` and
-  `with_geog` read `bdf.crs`, so a frame with several CRSs raises before PROJ runs: one
-  transformer for rows that start in different CRSs would misplace some of them.
+- `set_crs` relabels the geometry columns in the BIM CRS (`frame.with_bim_crs`) and moves no
+  coordinate. A frame has one BIM CRS, so one transformer moves all of it.
+
+## pyproj, not geopolars, for the coordinates
+
+geopolars 0.1 has `to_crs`, but bimpolars keeps pyproj for the coordinate math (#51):
+
+- geopolars bundles its own PROJ, built without TIFF: it finds the NSGI grids and then says
+  `TIFF grid, but TIFF support disabled in this build`, and falls back without a warning
+  (NAP 0 at Strijp-S comes out as 0.0 m ellipsoidal height, 43.92 m with the grids).
+- A direct `geopolars.to_crs` of a georeferenced BIM CRS meets the DerivedVerticalCRS ordering
+  below (0.69 m at 50 m height); going through the base CRS is exact.
+- `geopolars.area` and `length` default to `distance_method="auto"`, which refuses an
+  engineering CRS and measures a georeferenced BIM CRS on the ellipsoid (50,005,371 mm² for a
+  50 m² plan): model quantities need `distance_method="planar"`.
+
+So `to_crs` and `with_geog` work on `geometry.as_wkb(frame)` (WKB and the plain `bbox`
+Struct) with shapely and pyproj, and label the result with the target CRS.
 
 ## to_crs
 
-- `to_crs` moves `mesh`, the WKB columns of `geobim.WKB_COLUMNS` (`footprint`, `lightbim`;
+- `to_crs` moves `mesh`, the columns of `geobim.WKB_COLUMNS` (`footprint`, `lightbim`;
   never `geog`, which is always OGC:CRS84h) and `elevation` (as a point at the plan centre of
   the model).
 - It recomputes `bbox` from the moved meshes (from the eight moved corners of the old `bbox`
@@ -53,9 +68,11 @@ a model stores its CRS as PROJJSON text in `bim_crs` ([frame.md](frame.md)).
 
 - `geog` (`geobim.with_geog`) is `footprint` through `geobim._transformer` to OGC:CRS84h
   (`crs.CRS84H`, the PROJJSON written out so that the metadata does not change with PROJ), null
-  exactly when `footprint` is, `POLYGON Z EMPTY` where the footprint is.
-- `to_crs` never moves it: `geoparquet.COLUMN_CRS` lists the columns with a CRS of their own,
-  and `geobim.WKB_COLUMNS` leaves them out.
+  exactly when `footprint` is, `MULTIPOLYGON Z EMPTY` where the footprint is. Its dtype names
+  `geometry.GEOG_CRS`.
+- `to_crs` never moves it: `geobim.WKB_COLUMNS` leaves it out.
+- Models in different BIM CRSs do not stack, their `geog` does: `pl.concat` of their
+  `select("id", ..., "geog")`, written with `geoparquet.write_geoparquet`, is a web map.
 - Its `geo` entry has `CRS84H` as the CRS, the bounds of its own coordinates as the file `bbox`
   (decoded with shapely on write) and no covering, since `bbox` is in the BIM CRS; geopandas's
   `bbox=` filter then refuses the file (it needs a covering on the primary column).

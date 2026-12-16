@@ -15,9 +15,9 @@ import polars as pl
 import pyproj
 import pytest
 import shapely
+from geopolars import BoxXYZ, MultiPolygonXYZ, to_wkb, to_wkt
 
 from bimpolars import (
-    BBOX_DTYPE,
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
     BimDataFrame,
@@ -25,7 +25,7 @@ from bimpolars import (
     read_parquet,
     simple_features,
 )
-from bimpolars.crs import CRS84H
+from bimpolars.crs import CRS84H, crs_text
 from bimpolars.frame import MODEL_COLUMNS
 from bimpolars.geobim import (
     AFFINE_TOLERANCE,
@@ -37,7 +37,8 @@ from bimpolars.geobim import (
     to_crs,
     with_geog,
 )
-from bimpolars.geoparquet import GEO_METADATA_KEY, geo_metadata
+from bimpolars.geometry import GEOG_CRS, as_wkb, crs_label, geometries
+from bimpolars.geoparquet import GEO_METADATA_KEY, geo_metadata, write_geoparquet
 from bimpolars.lightbim import QA_DTYPE
 from tests.synthetic import SPATIAL, box, model, sweep, translation
 
@@ -132,11 +133,11 @@ def vertices(bdf: BimDataFrame) -> np.ndarray:
 
 
 def footprints(bdf: BimDataFrame) -> np.ndarray:
-    return shapely.from_wkb(bdf.frame["footprint"].to_numpy())
+    return geometries(bdf.frame["footprint"])
 
 
 def geogs(bdf: BimDataFrame) -> np.ndarray:
-    return shapely.from_wkb(bdf.frame["geog"].to_numpy())
+    return geometries(bdf.frame["geog"])
 
 
 def rd_to_geog(coordinates: np.ndarray) -> np.ndarray:
@@ -244,9 +245,10 @@ def test_georeferenced_bim_crs_checks_its_arguments() -> None:
 def test_set_crs_labels_without_moving() -> None:
     bdf = plain_column_model()
     labelled = set_crs(bdf, SIXTY5.crs())
-    assert labelled.frame.drop("bim_crs").equals(bdf.frame.drop("bim_crs"))
+    assert as_wkb(labelled.frame).equals(as_wkb(bdf.frame))  # the same values, other labels
     assert labelled.frame.columns == bdf.frame.columns
     assert labelled.crs == SIXTY5.crs()
+    assert crs_label(labelled.frame.schema["bbox"]) == crs_text(SIXTY5.crs().to_json_dict())
     assert bdf.projjson["type"] == "EngineeringCRS"
 
     from_epsg = set_crs(bdf, "EPSG:7415")
@@ -258,26 +260,22 @@ def test_set_crs_labels_without_moving() -> None:
         set_crs(bdf, "not a crs")
 
 
-def test_set_crs_declares_one_crs_on_a_frame_of_several() -> None:
-    mixed = concat([plain_column_model(), column_model()])
-    declared = set_crs(mixed, SIXTY5.crs())
-    assert declared.crs == SIXTY5.crs()
-    assert declared.frame["bim_crs"].n_unique() == 1
+def test_set_crs_declares_the_crs_models_share_to_stack_them() -> None:
+    plain, site = plain_column_model(), column_model()
+    with pytest.raises(ValueError, match=r"'Synthetic', 'Sixty5 georeferenced BIM CRS'.*set_crs"):
+        concat([plain, site])
+    stacked = concat([set_crs(plain, SIXTY5.crs()), site])
+    assert stacked.crs == SIXTY5.crs()
+    assert len(stacked) == 2 * len(site)
 
 
-def test_to_crs_refuses_a_frame_of_several_crss() -> None:
-    """One transformation for rows in two CRSs would misplace one of them."""
+def test_to_crs_moves_models_into_one_crs_to_stack_them() -> None:
+    """A frame has one BIM CRS: models in two stack once to_crs has moved them into one."""
     site = column_model(COLUMN_FOOTPRINT)
     rd = to_crs(site, "EPSG:7415")
-    mixed = concat([site, rd])
-    with pytest.raises(ValueError, match=r"2 CRSs: 'Sixty5 georeferenced BIM CRS'.*group_by"):
-        to_crs(mixed, "EPSG:7415")
-    with pytest.raises(ValueError, match="2 CRSs"):
-        with_geog(mixed)
-    # Moved one CRS at a time, both halves land where the site's rows land
-    by_crs = mixed.group_by("bim_crs", maintain_order=True)
-    parts = [to_crs(part, "EPSG:7415") for _, part in by_crs]
-    moved = concat(parts)
+    with pytest.raises(ValueError, match=r"'Sixty5 georeferenced BIM CRS', 'Amersfoort.*to_crs"):
+        concat([site, rd])
+    moved = concat([to_crs(site, "EPSG:7415"), rd])
     assert moved.crs == rd.crs
     np.testing.assert_allclose(vertices(moved), np.vstack([vertices(rd)] * 2), atol=1e-9)
 
@@ -289,7 +287,7 @@ def test_to_crs_moves_the_geometry_columns_together() -> None:
 
     assert frame.columns == [*MODEL_COLUMNS, "footprint"]
     assert frame.schema["mesh"] == MESH_DTYPE
-    assert frame.schema["bbox"] == BBOX_DTYPE
+    assert isinstance(frame.schema["bbox"], BoxXYZ)
     assert frame.schema["native_geom"] == pl.Null
     assert frame["mesh"].null_count() == 3
     assert frame["bbox"].null_count() == 3
@@ -339,7 +337,7 @@ def test_to_crs_moves_bbox_from_its_corners_without_a_mesh() -> None:
     moved = to_crs(bdf, "EPSG:7415")
     frame = moved.frame
     assert frame.columns == bdf.frame.columns
-    assert frame.schema["bbox"] == BBOX_DTYPE
+    assert isinstance(frame.schema["bbox"], BoxXYZ)
     assert frame["bbox"].null_count() == 3
 
     old = bdf.frame["bbox"][3]
@@ -395,8 +393,8 @@ def test_clamping_a_footprint_to_its_bbox_keeps_z() -> None:
 def test_footprints_moved_to_a_geographic_crs_keep_z(
     sixty5_structural_features: BimDataFrame,
 ) -> None:
-    """Every Sixty5 footprint in OGC:CRS84h is a Polygon Z at its storey's moved level, inside
-    its bbox, and the GeoParquet metadata lists Z types only."""
+    """Every Sixty5 footprint in OGC:CRS84h is a MultiPolygon Z at its storey's moved level,
+    inside its bbox, and the GeoParquet metadata lists Z types only."""
     geographic = to_crs(set_crs(sixty5_structural_features, SIXTY5.crs()), "OGC:CRS84h")
     frame = geographic.frame
     moved = footprints(geographic)
@@ -413,9 +411,9 @@ def test_footprints_moved_to_a_geographic_crs_keep_z(
     bboxes = [bbox for bbox, present in zip(frame["bbox"], has, strict=True) if present]
     for footprint, bbox in zip(moved[has], bboxes, strict=True):
         assert inside_bbox(footprint, bbox)
-    geo = geo_metadata(frame, geographic.projjson)
+    geo = geo_metadata(frame)
     assert geo is not None
-    assert sorted(geo["columns"]["footprint"]["geometry_types"]) == ["MultiPolygon Z", "Polygon Z"]
+    assert geo["columns"]["footprint"]["geometry_types"] == ["MultiPolygon Z"]
 
 
 def test_to_crs_warns_when_the_best_transformation_needs_missing_grids() -> None:
@@ -443,7 +441,7 @@ def test_to_crs_of_sixty5_puts_the_model_where_the_notebook_does(
 ) -> None:
     frame = sixty5_rd.frame
     assert sixty5_rd.crs == pyproj.CRS("EPSG:7415")
-    assert frame.schema == sixty5_structural_features.frame.schema
+    assert as_wkb(frame).schema == as_wkb(sixty5_structural_features.frame).schema
     assert frame["mesh"].null_count() == 40
     assert frame["footprint"].null_count() == 40
 
@@ -475,12 +473,12 @@ def test_to_crs_of_sixty5_puts_the_model_where_the_notebook_does(
 
     # The model sits at Strijp-S: within 100 m of the site origin, between NAP -12 and +76 m
     extent = frame.select(
-        pl.col("bbox").struct.field("xmin").min(),
-        pl.col("bbox").struct.field("ymin").min(),
-        pl.col("bbox").struct.field("zmin").min(),
-        pl.col("bbox").struct.field("xmax").max(),
-        pl.col("bbox").struct.field("ymax").max(),
-        pl.col("bbox").struct.field("zmax").max(),
+        pl.col("bbox").ext.storage().struct.field("xmin").min(),
+        pl.col("bbox").ext.storage().struct.field("ymin").min(),
+        pl.col("bbox").ext.storage().struct.field("zmin").min(),
+        pl.col("bbox").ext.storage().struct.field("xmax").max(),
+        pl.col("bbox").ext.storage().struct.field("ymax").max(),
+        pl.col("bbox").ext.storage().struct.field("zmax").max(),
     ).row(0)
     assert abs(extent[0] - SIXTY5.easting) < 100 and abs(extent[3] - SIXTY5.easting) < 100
     assert abs(extent[1] - SIXTY5.northing) < 100 and abs(extent[4] - SIXTY5.northing) < 100
@@ -500,10 +498,12 @@ def test_to_crs_of_sixty5_puts_the_model_where_the_notebook_does(
     # and inside their bbox, the GeoParquet covering
     bounds = shapely.bounds(moved)
     low = frame.select(
-        pl.col("bbox").struct.field("xmin"), pl.col("bbox").struct.field("ymin")
+        pl.col("bbox").ext.storage().struct.field("xmin"),
+        pl.col("bbox").ext.storage().struct.field("ymin"),
     ).to_numpy()
     high = frame.select(
-        pl.col("bbox").struct.field("xmax"), pl.col("bbox").struct.field("ymax")
+        pl.col("bbox").ext.storage().struct.field("xmax"),
+        pl.col("bbox").ext.storage().struct.field("ymax"),
     ).to_numpy()
     has = ~np.isnan(bounds[:, 0])
     assert (bounds[has, :2] >= low[has]).all() and (bounds[has, 2:] <= high[has]).all()
@@ -684,9 +684,12 @@ def test_with_geog_puts_sixty5_at_strijp_s(
 ) -> None:
     frame = sixty5_geog.frame
     assert frame.columns == [*sixty5_structural_features.frame.columns, "geog"]
-    assert frame.schema["geog"] == pl.Binary
+    assert isinstance(frame.schema["geog"], MultiPolygonXYZ)
+    assert crs_label(frame.schema["geog"]) == GEOG_CRS
     assert sixty5_geog.crs == SIXTY5.crs()  # the model stays in its site CRS
-    assert frame["footprint"].equals(sixty5_structural_features.frame["footprint"])
+    # set_crs labels the footprints with the site CRS and leaves their values as they are
+    footprint = sixty5_structural_features.frame["footprint"]
+    assert frame["footprint"].ext.storage().equals(footprint.ext.storage())
     assert frame["mesh"].equals(sixty5_structural_features.frame["mesh"])
     assert frame["geog"].null_count() == 40
     assert (frame["geog"].is_null() == frame["footprint"].is_null()).all()
@@ -735,14 +738,14 @@ def test_geog_is_the_primary_geoparquet_column_of_sixty5(
     sixty5_geog: BimDataFrame, tmp_path
 ) -> None:
     frame = sixty5_geog.frame
-    geo = geo_metadata(frame, sixty5_geog.projjson)
+    geo = geo_metadata(frame)
     assert geo is not None
     assert geo["primary_column"] == "geog"
     assert list(geo["columns"]) == ["geog", "footprint"]
     geog = geo["columns"]["geog"]
     assert geog["crs"] == CRS84H
     assert pyproj.CRS.from_json_dict(geog["crs"]) == pyproj.CRS("OGC:CRS84h")
-    assert sorted(geog["geometry_types"]) == ["MultiPolygon Z", "Polygon Z"]
+    assert geog["geometry_types"] == ["MultiPolygon Z"]
     assert "covering" not in geog  # bbox is in the site's millimetres, not in degrees
     lon0, lat0, lon1, lat1 = geog["bbox"]
     assert abs(lon0 - SIXTY5_LON_LAT[0]) < 0.002 and abs(lon1 - SIXTY5_LON_LAT[0]) < 0.002
@@ -767,8 +770,8 @@ def test_geog_is_the_primary_geoparquet_column_of_sixty5(
     # GeoJSON as it is: longitude, latitude and a height in metres per coordinate
     columns = gdf[gdf["class"] == "IfcColumn"].head(1)
     feature = json.loads(columns.to_json())["features"][0]
-    assert feature["geometry"]["type"] == "Polygon"
-    lon, lat, z = feature["geometry"]["coordinates"][0][0]
+    assert feature["geometry"]["type"] == "MultiPolygon"
+    lon, lat, z = feature["geometry"]["coordinates"][0][0][0]
     assert abs(lon - SIXTY5_LON_LAT[0]) < 0.002 and abs(lat - SIXTY5_LON_LAT[1]) < 0.002
     assert -12 < z < 130  # NAP -12..76 m, plus the geoid with the grids
 
@@ -798,7 +801,7 @@ def test_duckdb_spatial_reads_geog_as_the_primary_column(
         f"SELECT ST_GeometryType(geog) AS type, count(*) AS n FROM {source} "
         "WHERE geog IS NOT NULL GROUP BY 1"
     ).fetchall()
-    assert {str(kind): n for kind, n in types} == {"POLYGON": 2644, "MULTIPOLYGON": 3}
+    assert {str(kind): n for kind, n in types} == {"MULTIPOLYGON": 2647}
     assert connection.execute(f"SELECT count(*) FROM {source} WHERE geog IS NULL").fetchone() == (
         40,
     )
@@ -809,8 +812,8 @@ def test_duckdb_spatial_reads_geog_as_the_primary_column(
     ).fetchone()
     assert row is not None
     feature = json.loads(row[0])
-    assert feature["type"] == "Polygon"
-    lon, lat, height = feature["coordinates"][0][0]
+    assert feature["type"] == "MultiPolygon"
+    lon, lat, height = feature["coordinates"][0][0][0]
     assert abs(lon - SIXTY5_LON_LAT[0]) < 0.002 and abs(lat - SIXTY5_LON_LAT[1]) < 0.002
     assert -12 < height < 130 and row[1] == row[2] == height  # flat at its storey's level
     # The footprint's bbox covering still filters in the site's millimetres
@@ -822,7 +825,7 @@ def test_duckdb_spatial_reads_geog_as_the_primary_column(
         column["xmax"] + 5000,
         column["ymax"] + 5000,
     )
-    bbox = pl.col("bbox").struct
+    bbox = pl.col("bbox").ext.storage().struct
     expected = frame.filter(
         (bbox.field("xmin") <= window[2])
         & (bbox.field("ymin") <= window[3])
@@ -852,7 +855,7 @@ def test_with_geog_on_a_column() -> None:
     assert frame["footprint"].equals(bdf.frame["footprint"])
     assert placed.projjson == bdf.projjson
     geog = geogs(placed)[3]
-    assert geog.geom_type == "Polygon" and geog.has_z
+    assert geog.geom_type == "MultiPolygon" and geog.has_z
     expected = rd_to_geog(coordinates(COLUMN_FOOTPRINT))
     got = coordinates(geog)
     assert np.abs(got[:, :2] - expected[:, :2]).max() < 1e-9
@@ -866,10 +869,9 @@ def test_with_geog_on_a_column() -> None:
     assert with_geog(placed).frame["geog"].equals(frame["geog"])
     assert "geog" not in simple_features(placed).frame.columns
     # An empty footprint gives an empty geog, not a null one
-    empty = with_geog(column_model(shapely.from_wkt("POLYGON Z EMPTY"))).frame["geog"]
-    assert empty.null_count() == 3
-    assert shapely.from_wkb(empty[3]).is_empty
-    assert int.from_bytes(empty[3][1:5], "little") == 1003  # ISO WKB: Polygon Z
+    empty = with_geog(column_model(shapely.from_wkt("POLYGON Z EMPTY"))).frame
+    wkt = empty.select(to_wkt("geog").ext.storage())["geog"]
+    assert wkt.to_list() == [None, None, None, "MULTIPOLYGON Z EMPTY"]
 
 
 @pytest.mark.filterwarnings("ignore:the best transformation")
@@ -889,27 +891,34 @@ def test_to_crs_leaves_geog_as_it_is() -> None:
     assert np.abs(moved - coordinates(geogs(placed)[3])).max() < 1e-9
 
 
-def test_a_model_without_rows_moves_without_a_crs() -> None:
+def test_a_model_without_rows_moves_too() -> None:
     none = column_model(COLUMN_FOOTPRINT).head(0)
-    assert len(to_crs(none, "EPSG:7415")) == 0
+    moved = to_crs(none, "EPSG:7415")
+    assert len(moved) == 0
+    assert moved.crs == pyproj.CRS("EPSG:7415")  # the dtypes carry it without rows
     geog = with_geog(none)
     assert len(geog) == 0
-    assert geog.frame.schema["geog"] == pl.Binary
+    assert crs_label(geog.frame.schema["geog"]) == GEOG_CRS
     with pytest.raises(ValueError, match="three"):
         to_crs(none, "EPSG:28992")
 
 
 @pytest.mark.filterwarnings("ignore:the best transformation")
 def test_a_web_map_of_models_in_two_crss_is_geoparquet(tmp_path) -> None:
-    """geog is in OGC:CRS84h on every row, so writing it needs no single BIM CRS."""
+    """geog is in OGC:CRS84h in every model, so the geog of models in two BIM CRSs stacks
+    with polars and writes as GeoParquet, where the models themselves do not stack."""
     site = with_geog(column_model(COLUMN_FOOTPRINT))
-    web = concat([site, to_crs(site, "EPSG:7415")]).drop("footprint")
+    rd = to_crs(site, "EPSG:7415")
+    with pytest.raises(ValueError, match="one BIM CRS"):
+        concat([site, rd])
+    web = pl.concat([bdf.frame.select("id", "class", "geog") for bdf in (site, rd)])
     path = tmp_path / "web.parquet"
-    web.write_parquet(path)
+    write_geoparquet(path, web)
     geo = json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY])
     assert list(geo["columns"]) == ["geog"]
-    with pytest.raises(ValueError, match="2 CRSs"):
-        concat([site, to_crs(site, "EPSG:7415")]).write_parquet(tmp_path / "both.parquet")
+    assert geo["columns"]["geog"]["crs"] == CRS84H
+    back = pl.read_parquet(path)
+    assert back["geog"].ext.storage().equals(web.select(to_wkb("geog"))["geog"].ext.storage())
 
 
 @pytest.mark.filterwarnings("ignore:the best transformation")
@@ -924,9 +933,8 @@ def test_with_geog_refuses_what_it_cannot_place() -> None:
     with pytest.raises(ValueError, match="set_crs"):
         with_geog(unplaced)
     assert plain.projjson["type"] == "EngineeringCRS"
-    not_wkb = column_model(COLUMN_FOOTPRINT)
-    not_wkb = not_wkb.with_frame(not_wkb.frame.with_columns(footprint=pl.lit("POLYGON EMPTY")))
-    with pytest.raises(TypeError, match="Binary"):
+    not_wkb = column_model(COLUMN_FOOTPRINT).frame.with_columns(footprint=pl.lit("POLYGON EMPTY"))
+    with pytest.raises(TypeError, match="MultiPolygonXYZ or ISO WKB"):
         with_geog(not_wkb)
 
 

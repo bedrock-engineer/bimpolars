@@ -1,6 +1,7 @@
 """Georeferencing: the BIM CRS of a model, and moving a model to another CRS.
 
-The BIM CRS is the CRS of a model's BIM geometry columns, in its ``bim_crs`` column. Fresh from
+The BIM CRS is the CRS of a model's BIM geometry columns, named in the dtypes of its geopolars
+columns (``bbox``, ``footprint``, ``lightbim``). Fresh from
 a reader it is a plain engineering CRS: the model's own Cartesian coordinates. Georeferencing
 says where that is on earth: ``georeferenced_bim_crs`` turns a site origin and a rotation
 in a compound CRS of a projected and a vertical CRS, such as EPSG:7415 (RD New + NAP), into a
@@ -33,30 +34,37 @@ from bimpolars.crs import (
     LinearUnit,
     _linear_unit,
     as_linear_unit,
+    crs_text,
     resolve_crs,
     unit_projjson,
 )
 from bimpolars.features import _clamp_xy
 from bimpolars.frame import (
     BBOX_DTYPE,
+    CRS_COLUMN,
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
     SWEEP_DTYPE,
     BimDataFrame,
     as_bim_dataframe,
-    with_crs_column,
+    with_bim_crs,
 )
-from bimpolars.geoparquet import COLUMN_CRS, GEOG_COLUMN, GEOMETRY_COLUMNS
+from bimpolars.geometry import (
+    BIM_CRS_COLUMNS,
+    FOOTPRINT_COLUMN,
+    GEOG_COLUMN,
+    GEOG_CRS,
+    as_wkb,
+    geometry_dtype,
+    labelled,
+)
 from bimpolars.lightbim import QA_DTYPE
 
-WKB_COLUMNS: tuple[str, ...] = tuple(
-    column for column in GEOMETRY_COLUMNS if column not in COLUMN_CRS
-)
-"""The WKB columns in the BIM CRS that ``to_crs`` moves, when present.
+WKB_COLUMNS: tuple[str, ...] = tuple(column for column in BIM_CRS_COLUMNS if column != "bbox")
+"""The simple-feature columns in the BIM CRS that ``to_crs`` moves, when present.
 
-They are the ``bimpolars.geoparquet.GEOMETRY_COLUMNS`` without the columns in a CRS of
-their own (``bimpolars.geoparquet.COLUMN_CRS``): ``geog``, the footprints in OGC:CRS84h
-of ``with_geog``, never changes CRS.
+``footprint`` and ``lightbim``: ``geog``, the footprints in OGC:CRS84h of ``with_geog``,
+never changes CRS, and ``bbox`` is recomputed.
 """
 
 AFFINE_TOLERANCE = 1e-6
@@ -223,35 +231,39 @@ def georeferenced_bim_crs(
 def set_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     """Declares the CRS a model's coordinates are in, like ``GeoDataFrame.set_crs``.
 
-    ``bim_crs`` becomes ``crs`` on every row, also on a frame that held several CRSs, and the
-    geometry columns keep their values: ``crs`` states what they are in. Use it with the CRS
-    of ``georeferenced_bim_crs`` to georeference a model whose reader gave it a plain
-    engineering CRS, with the same length unit.
+    The geometry columns in the BIM CRS (``bbox``, ``footprint`` and ``lightbim``) get
+    ``crs`` as the label of their dtype, in place of the one they had, and keep their values:
+    ``crs`` states what they are in. Use it with the CRS of ``georeferenced_bim_crs`` to
+    georeference a model whose reader gave it a plain engineering CRS, with the same length
+    unit.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): The model: a BimDataFrame, or a polars DataFrame with or
-            without ``bim_crs``.
+        bdf (BimDataFrame | pl.DataFrame): The model: a BimDataFrame, or a polars DataFrame that
+            ``bimpolars.BimDataFrame`` takes, with or without a CRS.
         crs (CRSLike): The CRS: PROJJSON, a ``pyproj.CRS``, or user input such as ``"EPSG:7415"``.
 
     Returns:
-        BimDataFrame: The same frame with ``crs`` in ``bim_crs``, as PROJJSON text (see
-        ``bimpolars.frame.with_crs_column``).
+        BimDataFrame: The same frame with ``crs`` as the CRS of its geometry columns, as
+        PROJJSON text (see ``bimpolars.crs.crs_text``).
 
     Raises:
         ValueError: If pyproj cannot read ``crs``, or it does not have three axes.
+        ValueError: As ``bimpolars.BimDataFrame`` raises it, for a frame without geometry columns.
     """
     parsed, projjson = resolve_crs(crs)
     _check_3d(parsed)
     frame = bdf.frame if isinstance(bdf, BimDataFrame) else bdf
-    return BimDataFrame(with_crs_column(frame, projjson))
+    if CRS_COLUMN in frame.columns:
+        frame = frame.drop(CRS_COLUMN)
+    return BimDataFrame(with_bim_crs(frame, crs_text(projjson)))
 
 
 def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     """Moves a model to another CRS, like ``GeoDataFrame.to_crs``.
 
     One pyproj transformation from the BIM CRS to ``crs`` moves every coordinate of the
-    geometry columns together, and ``bim_crs`` becomes ``crs``: the ``mesh`` vertices, the
-    WKB columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``), and ``elevation``,
+    geometry columns together, and ``crs`` becomes the CRS of their dtypes: the ``mesh``
+    vertices, the columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``), and ``elevation``,
     the level of each storey, taken at the plan centre of the model. ``bbox`` is recomputed
     from the moved meshes; a frame without a ``mesh`` column gets the axis-aligned bounds of
     the moved corners of each box instead, which still covers the moved geometry (loosely,
@@ -270,12 +282,13 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     determinant of its 3x3 part, exact for the similarity of a georeferenced BIM CRS), and
     nulled when the transformation is not affine.
 
-    A model whose ``bim_crs`` holds more than one CRS is refused: one transformation for rows
-    that start in different CRSs would put some of them in the wrong place. Move each CRS's
-    rows on their own, for example over ``bdf.group_by("bim_crs")``. A model without rows comes
-    back as it is: it has no coordinates to move, and no CRS to move them from. A plain
+    A model without rows comes back in ``crs``: it has no coordinates to move. A plain
     engineering CRS is not georeferenced, so pyproj knows no transformation from it:
     ``set_crs`` a georeferenced BIM CRS first.
+
+    pyproj does the coordinate maths rather than ``geopolars.to_crs``: the PROJ that geopolars
+    bundles reads no GeoTIFF grids (the NSGI grids of RDNAPTRANS2018 among them), and a direct
+    transformation of a georeferenced BIM CRS meets the ordering issue of the next paragraph.
 
     The transformation from or to a derived CRS, such as the compound of
     ``georeferenced_bim_crs``, goes through its base CRS, so that PROJ's geodetic steps
@@ -285,31 +298,29 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     operation.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): The model, in one CRS pyproj can transform from: a
+        bdf (BimDataFrame | pl.DataFrame): The model, in a CRS pyproj can transform from: a
             georeferenced BIM CRS of ``georeferenced_bim_crs``, or any other georeferenced CRS. A
-            polars DataFrame with ``bim_crs`` works too.
+            polars DataFrame that ``bimpolars.BimDataFrame`` takes works too.
         crs (CRSLike): The target CRS: PROJJSON, a ``pyproj.CRS``, or user input such as
             ``"EPSG:7415"`` or ``"OGC:CRS84h"``. It must have three axes, so that the meshes
             keep one unit per axis: ``"EPSG:28992"`` is refused, ``"EPSG:7415"`` works.
 
     Returns:
-        BimDataFrame: The model in ``crs``, with the geometry columns moved and ``crs`` in
-        ``bim_crs``.
+        BimDataFrame: The model in ``crs``, with the geometry columns moved and labelled ``crs``.
 
     Raises:
-        ValueError: If the model has rows and ``bim_crs`` does not hold exactly one CRS.
         ValueError: If pyproj knows no transformation from the BIM CRS to ``crs``.
         ValueError: If ``crs`` does not have three axes, or a coordinate does not transform.
-        TypeError: If a column of ``WKB_COLUMNS`` is not Binary.
         TypeError: If ``native_geom`` is not ``NATIVE_GEOM_DTYPE`` and the transformation is affine.
         TypeError: If ``lightbim_qa`` is not ``bimpolars.lightbim.QA_DTYPE``.
     """
     bdf = as_bim_dataframe(bdf)
     if not len(bdf):
-        _check_3d(resolve_crs(crs)[0])
-        return bdf
+        parsed, projjson = resolve_crs(crs)
+        _check_3d(parsed)
+        return BimDataFrame(with_bim_crs(bdf.frame, crs_text(projjson)))
     transformer, source, target, projjson = _prepare(bdf, crs)
-    frame = bdf.frame
+    frame = as_wkb(bdf.frame)
     columns: list[pl.Series] = []
     bbox: pl.Series | None = None
     if "mesh" in frame.columns:
@@ -343,7 +354,10 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
             )
     if "lightbim_qa" in frame.columns:
         columns.append(_scale_deviations(frame["lightbim_qa"], matrix))
-    return BimDataFrame(with_crs_column(frame.with_columns(columns), projjson))
+    result = frame.with_columns(columns)
+    if GEOG_COLUMN in result.columns:
+        result = result.with_columns(labelled(result, GEOG_COLUMN, GEOG_CRS))
+    return BimDataFrame(with_bim_crs(result, crs_text(projjson)))
 
 
 def _scale_deviations(
@@ -423,10 +437,10 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
     """Adds ``geog``: the ``footprint`` of every row in OGC:CRS84h, for GeoJSON and the web.
 
     ``geog`` is the footprint moved to longitude and latitude in degrees and ellipsoidal height
-    in metres on WGS 84 (``bimpolars.crs.CRS84H``), as ISO WKB in a Binary column: a
-    ``POLYGON Z`` or ``MULTIPOLYGON Z``, null exactly when ``footprint`` is, and ``POLYGON Z
-    EMPTY`` where the footprint is. That is the CRS GeoJSON (RFC 7946) means by its
-    coordinates, so the column exports to GeoJSON as it is, and
+    in metres on WGS 84, a ``geopolars.MultiPolygonXYZ`` labelled with ``bimpolars.crs.CRS84H``:
+    null exactly when ``footprint`` is, and ``MULTIPOLYGON Z EMPTY`` where the footprint is.
+    That is the CRS GeoJSON (RFC 7946) means by its coordinates, so the column exports to
+    GeoJSON as it is, and
     ``bimpolars.geoparquet.geo_metadata`` makes it the primary geometry column of the
     written GeoParquet, with ``bimpolars.crs.CRS84H`` as its CRS. The model keeps its own
     CRS and its ``footprint`` next to it, and ``to_crs`` leaves ``geog`` as it is;
@@ -443,18 +457,15 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
         bdf (BimDataFrame | pl.DataFrame): The model with its ``footprint`` column (see
             ``bimpolars.simple_features``), in one georeferenced CRS: the georeferenced BIM CRS of
             ``georeferenced_bim_crs``, set with ``set_crs``, or any CRS pyproj can transform to WGS
-            84. A polars DataFrame with ``bim_crs`` works too, and a model without rows needs no
-            CRS.
+            84. A polars DataFrame that ``bimpolars.BimDataFrame`` takes works too.
 
     Returns:
         BimDataFrame: The model with ``geog`` added (or replaced), in the same CRS.
 
     Raises:
         ValueError: If the frame has no ``footprint`` column.
-        ValueError: If the frame has rows and ``bim_crs`` does not hold exactly one CRS.
         ValueError: If pyproj knows no transformation from the BIM CRS to WGS 84.
         ValueError: If a coordinate does not transform.
-        TypeError: If ``footprint`` is not Binary.
     """
     bdf = as_bim_dataframe(bdf)
     frame = bdf.frame
@@ -463,10 +474,12 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
             "with_geog needs the footprint column: add it with bimpolars.simple_features first"
         )
     if not len(frame):
-        return BimDataFrame(frame.with_columns(pl.Series(GEOG_COLUMN, [], dtype=pl.Binary)))
+        empty = pl.Series(GEOG_COLUMN, [], dtype=geometry_dtype(GEOG_COLUMN, GEOG_CRS))
+        return BimDataFrame(frame.with_columns(empty))
     transformer, _, _, _ = _prepare(bdf, CRS84H)
-    geog = _transform_wkb(frame["footprint"], transformer).alias(GEOG_COLUMN)
-    return BimDataFrame(frame.with_columns(geog))
+    footprint = as_wkb(frame.select(FOOTPRINT_COLUMN))[FOOTPRINT_COLUMN]
+    geog = _transform_wkb(footprint, transformer).alias(GEOG_COLUMN).to_frame()
+    return BimDataFrame(frame.with_columns(geog.select(labelled(geog, GEOG_COLUMN, GEOG_CRS))))
 
 
 def affine_transformation(
@@ -493,7 +506,7 @@ def affine_transformation(
         ValueError: As ``to_crs`` raises it.
     """
     transformer, source, target, _ = _prepare(bdf, crs)
-    return _affine_matrix(transformer, source, target, bdf.frame)
+    return _affine_matrix(transformer, source, target, as_wkb(bdf.frame))
 
 
 def linearized_site_to_ecef(crs: CRSLike) -> np.ndarray[Any, np.dtype[np.float64]]:

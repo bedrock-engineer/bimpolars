@@ -6,7 +6,7 @@ import polars as pl
 import pyproj
 import pytest
 
-from bimpolars import BimDataFrame, engineering_crs
+from bimpolars import BBOX_DTYPE, BimDataFrame, engineering_crs
 from bimpolars.crs import CRS84H, LINEAR_UNITS, LinearUnit, as_linear_unit
 
 
@@ -30,12 +30,17 @@ def test_engineering_crs_in_another_unit() -> None:
         engineering_crs(unit="furlong")
 
 
+def one_row() -> pl.DataFrame:
+    """A model of one element without geometry: the CRS goes into the dtype of its bbox."""
+    return pl.DataFrame({"id": ["a"], "bbox": [None]}, schema={"id": pl.String, "bbox": BBOX_DTYPE})
+
+
 def test_the_unit_of_a_crs_in_any_form() -> None:
     rd_nap = pyproj.CRS("EPSG:7415")
     for crs in ("EPSG:7415", 7415, rd_nap, rd_nap.to_wkt(), rd_nap.to_json_dict()):
         assert as_linear_unit(crs) == LinearUnit("metre", 1.0)
     assert as_linear_unit("EPSG:2263").name == "US survey foot"  # NY Long Island
-    model = BimDataFrame(pl.DataFrame({"id": ["a"]}), engineering_crs(unit="millimetre"))
+    model = BimDataFrame(one_row(), engineering_crs(unit="millimetre"))
     assert as_linear_unit(model) == LinearUnit("millimetre", 0.001)
     with pytest.raises(ValueError, match="unknown unit"):
         as_linear_unit("EPSG:0")
@@ -44,7 +49,7 @@ def test_the_unit_of_a_crs_in_any_form() -> None:
 def test_engineering_crs_copies_the_unit_of_a_crs_or_a_model() -> None:
     in_feet = engineering_crs("Feet", unit="EPSG:2263")
     assert as_linear_unit(in_feet) == as_linear_unit("EPSG:2263")
-    model = BimDataFrame(pl.DataFrame({"id": ["a"]}), in_feet)
+    model = BimDataFrame(one_row(), in_feet)
     assert engineering_crs("Feet", unit=model) == in_feet
 
 
