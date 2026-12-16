@@ -1,30 +1,40 @@
-"""GeoParquet metadata for the geometry columns of a BimDataFrame.
+"""GeoParquet for the geometry columns of a BimDataFrame, or of any frame cut from one.
 
 A Parquet file is GeoParquet (https://geoparquet.org) when its file metadata has a ``geo``
 key that names the geometry columns, their encoding and their CRS. ``geo_metadata`` builds
-that entry for a frame with a WKB geometry column from ``GEOMETRY_COLUMNS``, each with its
-CRS as PROJJSON (the BIM CRS, except for the columns of ``COLUMN_CRS``: ``geog`` is
-always OGC:CRS84h), so that DuckDB spatial, geopandas and GDAL read the frame with its CRS.
-When the frame has its ``bbox`` column, the entry also names it as the *covering* of each
-column in the BIM CRS: a pointer that tells a reader that each row's geometry lies within
-``bbox.xmin..xmax`` and ``bbox.ymin..ymax``, so that a spatial filter can skip row groups. A
-GeoParquet covering has those four slots and no z; the column itself keeps all six fields.
-``geog`` is in longitude and latitude, which ``bbox`` does not cover, so its entry gets the
-bounds of its own coordinates and no covering. The ``mesh`` and ``native_geom`` columns share
-the BIM CRS of the ``bim_crs`` column: they are not GeoParquet geometries.
+that entry for a frame with a geometry column from ``GEOMETRY_COLUMNS``, each with the CRS
+its geopolars dtype names, as PROJJSON (the BIM CRS; ``geog`` is always OGC:CRS84h), so that
+DuckDB, geopandas and GDAL read the frame with its CRS. ``write_geoparquet`` writes the
+geometry columns as ISO WKB with that entry: ``bimpolars.BimDataFrame.write_parquet`` for a
+model, and directly for a frame that is no model, such as the ``geog`` of models in
+different BIM CRSs stacked for a web map. When the frame has its ``bbox`` column, the
+entry also names it as the *covering* of each column in the BIM CRS: a pointer that tells a
+reader that each row's geometry lies within ``bbox.xmin..xmax`` and ``bbox.ymin..ymax``, so
+that a spatial filter can skip row groups. A GeoParquet covering has those four slots and no
+z; the column itself keeps all six fields. ``geog`` is in longitude and latitude, which
+``bbox`` does not cover, so its entry gets the bounds of its own coordinates and no
+covering. The ``mesh`` and ``native_geom`` columns share the BIM CRS of ``bbox``: they are
+not GeoParquet geometries.
+
+bimpolars writes this entry itself rather than through polars' GeoParquet writer
+(``POLARS_GEOPARQUET_WRITE``), which is experimental, switched by an environment variable,
+and only takes a covering named ``<geometry>_bbox``.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
-from typing import Any
+import json
+from pathlib import Path
+from typing import IO, Any
 
+import geopolars as geo
 import numpy as np
 import polars as pl
 import shapely
 
-from bimpolars.crs import CRS84H
+from bimpolars.crs import resolve_crs
+from bimpolars.geometry import BBOX_COLUMN, GEOG_COLUMN, crs_label, wkb_series
 
 GEO_METADATA_KEY = "geo"
 """The Parquet file metadata key of the GeoParquet metadata."""
@@ -32,11 +42,8 @@ GEO_METADATA_KEY = "geo"
 GEOPARQUET_VERSION = "1.1.0"
 """The GeoParquet specification version the metadata follows."""
 
-GEOG_COLUMN = "geog"
-"""The column of ``bimpolars.geobim.with_geog``: the footprints in OGC:CRS84h."""
-
 GEOMETRY_COLUMNS: tuple[str, ...] = (GEOG_COLUMN, "footprint", "lightbim")
-"""The WKB geometry columns a BimDataFrame can hold; the first one present is the primary.
+"""The geometry columns a BimDataFrame can hold; the first one present is the primary.
 
 ``geog`` (the footprints in OGC:CRS84h, from ``bimpolars.geobim.with_geog``) comes before
 ``footprint`` (in the BIM CRS, from ``bimpolars.simple_features``): a reader that takes
@@ -44,17 +51,6 @@ the primary column then has longitude and latitude, which export to GeoJSON as t
 ``lightbim`` (in the BIM CRS, the structural-analysis reduction of
 ``bimpolars.simple_features`` with ``lightbim=True``) comes last.
 """
-
-COLUMN_CRS: dict[str, dict[str, Any]] = {GEOG_COLUMN: CRS84H}
-"""The CRS of the geometry columns that are not in the BIM CRS, as PROJJSON.
-
-``geog`` is always OGC:CRS84h (``bimpolars.crs.CRS84H``), whatever the BIM CRS is, so
-``bimpolars.geobim.to_crs`` never moves it.
-"""
-
-BBOX_COLUMN = "bbox"
-"""The column named as the covering of the primary geometry, when it is a Struct with the
-float fields xmin, ymin, xmax and ymax (zmin and zmax may sit there too: a covering has no z)."""
 
 _BBOX_FIELDS = ("xmin", "ymin", "xmax", "ymax")
 
@@ -72,68 +68,102 @@ _EWKB_FLAGS = 0xE0000000
 """The Z, M and SRID bits of extended WKB, which GeoParquet does not allow."""
 
 
-def geo_metadata(frame: pl.DataFrame, crs: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def geo_metadata(frame: pl.DataFrame) -> dict[str, Any] | None:
     """Builds the GeoParquet ``geo`` metadata of a frame.
 
-    Every column of ``GEOMETRY_COLUMNS`` the frame has is listed with ``encoding`` WKB,
-    the geometry types found in its values and its CRS as PROJJSON: the BIM CRS, or the
-    column's own from ``COLUMN_CRS`` (``geog`` is in OGC:CRS84h). When the frame has a
-    ``BBOX_COLUMN`` Struct, each column in the BIM CRS also gets that column as its
-    ``covering`` (the x and y fields: a GeoParquet covering has no z slot) and a ``bbox`` of
-    the whole file. That file ``bbox`` is x and y only as well, on purpose: a footprint lies
-    flat at its storey's elevation, which is often outside the mesh's ``zmin..zmax`` that the
-    column holds, so the mesh's z range would not contain it. A column in another CRS, which
-    ``bbox`` does not cover, gets the x and y bounds of its own coordinates as the file
-    ``bbox`` and no covering.
+    Every column of ``GEOMETRY_COLUMNS`` the frame has is listed with ``encoding`` WKB (the
+    encoding ``write_geoparquet`` writes), the geometry types found in its values and the CRS
+    its dtype names, as PROJJSON. When the frame has a ``BBOX_COLUMN`` (a
+    ``geopolars.BoxXYZ``), each column in that column's CRS also gets it as its ``covering``
+    (the x and y fields: a GeoParquet covering has no z slot) and a ``bbox`` of the whole
+    file. That file ``bbox`` is x and y only as well, on purpose: a footprint lies flat at its
+    storey's elevation, which is often outside the mesh's ``zmin..zmax`` that the column
+    holds, so the mesh's z range would not contain it. A column that ``bbox`` does not cover
+    (in another CRS, or in a frame without ``bbox``) gets the x and y bounds of its own
+    coordinates as the file ``bbox`` and no covering.
 
     Args:
-        frame (pl.DataFrame): The frame about to be written.
-        crs (Mapping[str, Any] | None): The BIM CRS as PROJJSON, or None when it is unknown (a frame
-            without rows has none): the columns in it then get a null ``crs``, GeoParquet's unknown
-            CRS.
+        frame (pl.DataFrame): The frame about to be written, its geometry columns geopolars
+            columns (``geopolars.Wkb`` or a native type).
 
     Returns:
         dict[str, Any] | None: The metadata as a JSON-ready dict, or None when the frame has no
         geometry column.
 
     Raises:
-        TypeError: If a geometry column is not Binary.
+        TypeError: If a geometry column is no geopolars geometry.
         ValueError: If a geometry column holds values that are not ISO WKB.
         ValueError: If a geometry column holds WKB that GeoParquet does not allow.
     """
     present = [name for name in GEOMETRY_COLUMNS if name in frame.columns]
     if not present:
         return None
-    covering = BBOX_COLUMN if _is_bbox(frame.schema.get(BBOX_COLUMN)) else None
+    bbox = frame.schema.get(BBOX_COLUMN)
+    covering = BBOX_COLUMN if isinstance(bbox, geo.BoxXYZ) else None
     columns: dict[str, Any] = {}
     for name in present:
-        if frame.schema[name] != pl.Binary:
-            raise TypeError(
-                f"the geometry column {name!r} must be Binary WKB, not {frame.schema[name]}"
-            )
-        own_crs = COLUMN_CRS.get(name)
-        column_crs = own_crs if own_crs is not None else None if crs is None else dict(crs)
+        dtype = frame.schema[name]
+        if not isinstance(dtype, (geo.Wkb, geo.datatypes.GeoArrowType)):
+            raise TypeError(f"the geometry column {name!r} must be a geopolars geometry")
+        label = crs_label(dtype)
+        wkb = wkb_series(frame[name])
         column: dict[str, Any] = {
             "encoding": "WKB",
-            "geometry_types": _wkb_geometry_types(frame[name]),
-            "crs": copy.deepcopy(column_crs),
+            "geometry_types": _wkb_geometry_types(wkb),
+            "crs": None if label is None else _projjson(label),
         }
-        if own_crs is not None:
-            bounds = _wkb_bounds(frame[name])
-            if bounds is not None:
-                column["bbox"] = bounds
-        elif covering is not None:
+        if covering is not None and label == crs_label(bbox):
+            fields = pl.col(covering).ext.storage().struct
             extent = frame.select(
-                pl.col(covering).struct.field("xmin").min(),
-                pl.col(covering).struct.field("ymin").min(),
-                pl.col(covering).struct.field("xmax").max(),
-                pl.col(covering).struct.field("ymax").max(),
+                fields.field("xmin").min(),
+                fields.field("ymin").min(),
+                fields.field("xmax").max(),
+                fields.field("ymax").max(),
             ).row(0)
             if None not in extent:
                 column["bbox"] = [float(value) for value in extent]
             column["covering"] = {"bbox": {field: [covering, field] for field in _BBOX_FIELDS}}
+        else:
+            bounds = _wkb_bounds(wkb)
+            if bounds is not None:
+                column["bbox"] = bounds
         columns[name] = column
     return {"version": GEOPARQUET_VERSION, "primary_column": present[0], "columns": columns}
+
+
+def write_geoparquet(file: str | Path | IO[bytes], frame: pl.DataFrame, **kwargs: Any) -> None:
+    """Writes a frame with geopolars geometry columns as GeoParquet.
+
+    The columns of ``GEOMETRY_COLUMNS`` are written as ISO WKB, which every GeoParquet reader
+    takes, and the file metadata gets the ``geo`` entry of ``geo_metadata``. Use it for a frame
+    that is no BimDataFrame, such as the ``geog`` of models in different BIM CRSs stacked with
+    ``polars.concat`` for a web map; a BimDataFrame has ``write_parquet``, which marks the
+    file as a model too.
+
+    Args:
+        file (str | Path | IO[bytes]): Where to write: a path or a binary file object.
+        frame (pl.DataFrame): The frame.
+        **kwargs (Any): Passed on to ``polars.DataFrame.write_parquet``. A ``metadata`` dict is
+            written too, its ``geo`` entry replaced when the frame has a geometry column.
+    """
+    metadata = dict(kwargs.pop("metadata", None) or {})
+    frame = frame.with_columns(
+        geo.to_wkb(column).alias(column)
+        for column in GEOMETRY_COLUMNS
+        if isinstance(frame.schema.get(column), geo.datatypes.GeoArrowType)
+    )
+    entry = geo_metadata(frame)
+    if entry is not None:
+        metadata[GEO_METADATA_KEY] = json.dumps(entry)
+    frame.write_parquet(file, metadata=metadata, **kwargs)
+
+
+def _projjson(label: str) -> dict[str, Any]:
+    """The PROJJSON of a dtype's CRS label, as GeoParquet takes it."""
+    if label.startswith("{"):
+        projjson: dict[str, Any] = json.loads(label)
+        return copy.deepcopy(projjson)
+    return resolve_crs(label)[1]
 
 
 def _wkb_bounds(wkb: pl.Series) -> list[float] | None:
@@ -147,14 +177,6 @@ def _wkb_bounds(wkb: pl.Series) -> list[float] | None:
     low = np.nanmin(bounds[:, :2], axis=0)
     high = np.nanmax(bounds[:, 2:], axis=0)
     return [float(value) for value in (*low, *high)]
-
-
-def _is_bbox(dtype: pl.DataType | None) -> bool:
-    """Whether a dtype is a bounding box Struct with float xmin, ymin, xmax and ymax."""
-    if not isinstance(dtype, pl.Struct):
-        return False
-    fields = dtype.to_schema()
-    return all(fields.get(name) in (pl.Float32, pl.Float64) for name in _BBOX_FIELDS)
 
 
 def _wkb_geometry_types(wkb: pl.Series) -> list[str]:

@@ -8,8 +8,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Joost Gevaert", email = "dev@joost.engineer" }]
 requires-python = ">=3.12"
 dependencies = [
+    "geopolars>=0.1",
     "numpy>=2.0",
-    "polars>=2.0",
+    "polars>=2.2",
     "pyproj>=3.7",
     "shapely>=2.0",
 ]

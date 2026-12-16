@@ -20,6 +20,7 @@ from bimpolars import (
     simple_features,
 )
 from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.geometry import crs_label, geometries
 from bimpolars.geoparquet import GEO_METADATA_KEY
 from bimpolars.lightbim import CLASSES, KIND_DTYPE, LIGHTBIM_DTYPE, QA_DTYPE, Kind
 from bimpolars.mesh import mesh_arrays
@@ -74,7 +75,8 @@ def test_columns_and_dtypes() -> None:
     bdf = simple_features(model([*SPATIAL, column]), lightbim=True)
     frame = bdf.frame
     assert frame.columns == [*MODEL_COLUMNS, *FEATURE_COLUMNS, *LIGHTBIM_COLUMNS]
-    assert frame.schema["lightbim"] == LIGHTBIM_DTYPE
+    assert isinstance(frame.schema["lightbim"], LIGHTBIM_DTYPE)
+    assert crs_label(frame.schema["lightbim"]) == crs_label(frame.schema["bbox"])
     assert frame.schema["lightbim_kind"] == KIND_DTYPE
     assert frame.schema["lightbim_qa"] == QA_DTYPE
     for name in LIGHTBIM_COLUMNS:
@@ -418,9 +420,9 @@ def test_sixty5_structural_kinds(sixty5_lightbim: BimDataFrame) -> None:
         "extrusion, cuts ignored": 11 + 20,
         "mesh": 4 + 8 + 1 + 3 + 106 + 21 + 1,
     }
-    geometries = shapely.from_wkb(members["lightbim"].to_numpy())
-    assert shapely.has_z(geometries).all()  # is_valid is 2D: a vertical polygon has no plan area
-    types = pl.Series([g.geom_type for g in geometries])
+    shapes = geometries(members["lightbim"])
+    assert shapely.has_z(shapes).all()  # is_valid is 2D: a vertical polygon has no plan area
+    types = pl.Series([g.geom_type for g in shapes])
     by_member = pl.DataFrame({"member": members["member"], "type": types})
     assert {(m, t): n for m, t, n in by_member.group_by("member", "type").len().iter_rows()} == {
         ("curve", "LineString"): 887,
@@ -445,16 +447,16 @@ def test_sixty5_structural_deviations_are_bounded(sixty5_lightbim: BimDataFrame)
     assert surfaces["deviation"].min() >= 100
     # A support's deviation is its height above the bearing level
     supports = frame.filter(pl.col("member") == "support")
-    box = supports["bbox"].struct.unnest()
+    box = supports["bbox"].ext.storage().struct.unnest()
     assert supports["deviation"].to_numpy() == pytest.approx((box["zmax"] - box["zmin"]).to_numpy())
 
 
 def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: BimDataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     curves = frame.filter(pl.col("member") == "curve")
-    lines = shapely.from_wkb(curves["lightbim"].to_numpy())
+    lines = geometries(curves["lightbim"])
     ends = np.array([coordinates(line) for line in lines])
-    box = curves["bbox"].struct.unnest().to_numpy()
+    box = curves["bbox"].ext.storage().struct.unnest().to_numpy()
     low, high = box[:, :3], box[:, 3:]
     assert (ends.min(axis=1) >= low - 1e-6).all() and (ends.max(axis=1) <= high + 1e-6).all()
     # Columns and piles are vertical, from the bottom to the top of their mesh, with the axis
@@ -504,24 +506,24 @@ def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: BimDataFram
 def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: BimDataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     floors = frame.filter(pl.col("role") == "slab")
-    box = floors["bbox"].struct.unnest()
+    box = floors["bbox"].ext.storage().struct.unnest()
     for geom, zmin, zmax, footprint in zip(
-        shapely.from_wkb(floors["lightbim"].to_numpy()),
+        geometries(floors["lightbim"]),
         box["zmin"],
         box["zmax"],
-        shapely.from_wkb(floors["footprint"].to_numpy()),
+        geometries(floors["footprint"]),
         strict=True,
     ):
         z = coordinates(geom)[:, 2]
         assert z.min() == pytest.approx((zmin + zmax) / 2) == pytest.approx(z.max())
         assert geom.area == pytest.approx(footprint.area, rel=1e-9)
     walls = frame.filter(pl.col("role") == "wall")
-    box = walls["bbox"].struct.unnest()
+    box = walls["bbox"].ext.storage().struct.unnest()
     meshes = mesh_arrays(
         sixty5_lightbim.frame.filter(pl.col("lightbim_kind").struct.field("role") == "wall")["mesh"]
     )
     for i, (geom, zmin, zmax) in enumerate(
-        zip(shapely.from_wkb(walls["lightbim"].to_numpy()), box["zmin"], box["zmax"], strict=True)
+        zip(geometries(walls["lightbim"]), box["zmin"], box["zmax"], strict=True)
     ):
         xyz = coordinates(geom)
         # The plan coordinates lie on one line: the wall's midline, halfway through the wall
@@ -532,11 +534,11 @@ def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: BimDataFrame) 
         assert abs(depth.max() + depth.min()) < 1e-6
         assert xyz[:, 2].min() == pytest.approx(zmin) and xyz[:, 2].max() == pytest.approx(zmax)
     supports = frame.filter(pl.col("member") == "support")
-    box = supports["bbox"].struct.unnest()
+    box = supports["bbox"].ext.storage().struct.unnest()
     for geom, zmin, footprint in zip(
-        shapely.from_wkb(supports["lightbim"].to_numpy()),
+        geometries(supports["lightbim"]),
         box["zmin"],
-        shapely.from_wkb(supports["footprint"].to_numpy()),
+        geometries(supports["footprint"]),
         strict=True,
     ):
         assert set(coordinates(geom)[:, 2]) == {zmin}

@@ -1,5 +1,6 @@
 """read_ifc on the Sixty5 models; the numbers come from ifcopenshell 0.9.0.post1."""
 
+import geopolars as geo
 import ifcopenshell
 import numpy as np
 import polars as pl
@@ -7,7 +8,6 @@ import pytest
 import shapely
 
 from bimpolars import (
-    BBOX_DTYPE,
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
     BimDataFrame,
@@ -28,7 +28,7 @@ def test_columns(sixty5_structural: BimDataFrame) -> None:
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
     assert frame.schema["mesh"] == MESH_DTYPE
-    assert frame.schema["bbox"] == BBOX_DTYPE
+    assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
     assert frame.schema["native_geom"] == NATIVE_GEOM_DTYPE
 
 
@@ -116,10 +116,10 @@ def test_bbox_matches_the_mesh(sixty5_structural: BimDataFrame) -> None:
 
 def test_model_extent_is_in_millimetres(sixty5_structural: BimDataFrame) -> None:
     bbox = sixty5_structural.frame.select(
-        pl.col("bbox").struct.field("xmin").min(),
-        pl.col("bbox").struct.field("xmax").max(),
-        pl.col("bbox").struct.field("zmin").min(),
-        pl.col("bbox").struct.field("zmax").max(),
+        pl.col("bbox").ext.storage().struct.field("xmin").min(),
+        pl.col("bbox").ext.storage().struct.field("xmax").max(),
+        pl.col("bbox").ext.storage().struct.field("zmin").min(),
+        pl.col("bbox").ext.storage().struct.field("zmax").max(),
     ).row(0)
     assert bbox[0] == pytest.approx(-2240.04, abs=0.01)
     assert bbox[1] == pytest.approx(33585.0)

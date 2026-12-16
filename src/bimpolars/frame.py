@@ -1,4 +1,4 @@
-"""The BimDataFrame: a polars DataFrame of BIM elements with their CRS in a column."""
+"""The BimDataFrame: a geopolars DataFrame of BIM elements, the BIM CRS in its geometry dtypes."""
 
 from __future__ import annotations
 
@@ -9,37 +9,42 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO, Any, Literal
 
+import geopolars as geo
 import polars as pl
 import pyproj
-import shapely
 
-from bimpolars.crs import CRSLike, resolve_crs
-from bimpolars.geoparquet import (
-    COLUMN_CRS,
-    GEO_METADATA_KEY,
+from bimpolars.crs import CRSLike, crs_text, resolve_crs
+from bimpolars.geometry import (
+    BIM_CRS_COLUMNS,
     GEOG_COLUMN,
-    GEOMETRY_COLUMNS,
-    geo_metadata,
+    GEOG_CRS,
+    GEOMETRY_TYPES,
+    crs_label,
+    geometry_dtype,
+    is_geometry,
+    labelled,
+    wkt_of,
 )
+from bimpolars.geoparquet import GEOMETRY_COLUMNS, write_geoparquet
+
+__all__ = ["crs_text"]  # re-exported: the text the geometry dtypes hold
 
 CRS_COLUMN = "bim_crs"
-"""The column that holds the BIM CRS of every row, as PROJJSON text."""
+"""The column in which bimpolars kept the BIM CRS of every row before geopolars (#51).
 
-CRS_DTYPE = pl.Categorical
-"""The dtype of ``CRS_COLUMN``.
-
-A Categorical keeps one copy of each CRS however many rows share it, in memory and in Parquet
-(a dictionary page), also after a file is read back, where a String column holds a copy per row.
+A frame or a Parquet file of layout 2 that has it gets its CRS from it, as the label of its
+geometry columns, and loses the column: bimpolars reads it and never writes it.
 """
 
 METADATA_KEY = "bimpolars"
 """The Parquet file metadata key under which a BimDataFrame stores its layout version."""
 
-METADATA_VERSION = 2
+METADATA_VERSION = 3
 """The layout version of the JSON under ``METADATA_KEY``.
 
-Version 2 keeps the CRS in ``CRS_COLUMN``; version 1 kept it in the metadata, as
-``{"version": 1, "crs": <PROJJSON>}``, and ``read_parquet`` still reads it.
+Version 3 keeps the CRS in the dtypes of the geometry columns, with ``footprint`` and ``geog``
+written as WKB. Version 2 kept it in the ``CRS_COLUMN`` column, and version 1 in the
+metadata, as ``{"version": 1, "crs": <PROJJSON>}``. ``read_parquet`` reads all three.
 """
 
 STYLE_DTYPE = pl.Struct(
@@ -69,7 +74,12 @@ Every face has exactly one style.
 BBOX_DTYPE = pl.Struct(
     {name: pl.Float64 for name in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")}
 )
-"""The axis-aligned bounding box of a mesh, in model coordinates."""
+"""The storage of the ``bbox`` column: the axis-aligned bounds of a mesh, in model coordinates.
+
+The column is a ``geopolars.BoxXYZ`` over this Struct, labelled with the BIM CRS. polars'
+``struct`` methods refuse the extension type, so read the bounds through its storage:
+``pl.col("bbox").ext.storage().struct.field("xmin")``.
+"""
 
 SWEEP_DTYPE = pl.Struct(
     {
@@ -111,7 +121,6 @@ MODEL_COLUMNS: tuple[str, ...] = (
     "native_geom",
     "mesh",
     "bbox",
-    CRS_COLUMN,
 )
 """The columns every reader fills, in order."""
 
@@ -123,45 +132,48 @@ ConcatMethod = Literal["vertical", "vertical_relaxed", "diagonal", "diagonal_rel
 
 
 class BimDataFrame:
-    """BIM elements: a polars DataFrame with the CRS of their geometry in a column.
+    """BIM elements: a geopolars DataFrame whose geometry columns carry the BIM CRS.
 
     The frame has one row per element, with or without geometry. The columns the readers fill
-    are listed in ``MODEL_COLUMNS``. The geometry columns ``mesh``, ``bbox`` and
-    ``native_geom`` are in the row's BIM CRS, as are the simple-feature columns
-    ``bimpolars.simple_features`` adds (``footprint`` and ``lightbim``, WKB); ``geog`` is
-    always OGC:CRS84h. The BIM CRS sits in the ``CRS_COLUMN`` column (``bim_crs``) as
-    PROJJSON text, the same value on every row of one model, so it travels with the rows
-    through every polars operation: a concat of models in different CRSs keeps each row's.
-    The column is the one place the CRS is kept: ``crs`` reads it on every call.
+    are listed in ``MODEL_COLUMNS``. ``bbox`` is a ``geopolars.BoxXYZ`` whose dtype names the
+    BIM CRS, and so are the dtypes of the simple-feature columns of ``bimpolars.simple_features``
+    (``footprint``, a ``geopolars.MultiPolygonXYZ``, and ``lightbim``, a ``geopolars.Wkb``).
+    ``geog`` is always OGC:CRS84h. ``mesh``, ``native_geom`` and ``elevation`` have no geopolars
+    type and are in the BIM CRS of the others. Fresh from a reader the BIM CRS is a plain
+    engineering CRS (``bimpolars.engineering_crs``), and after ``bimpolars.set_crs`` a
+    georeferenced one; either way it is PROJJSON text in the dtype (``bimpolars.crs.crs_text``),
+    so it travels with the rows through every polars operation, an empty frame included. One
+    frame has one BIM CRS: ``concat`` refuses models in different CRSs.
 
     Polars methods work on the BimDataFrame itself: ``bdf.filter(...)``, ``bdf["id"]``,
     ``"id" in bdf`` and ``pl.DataFrame(bdf)`` go to ``frame``, and a result that is a
-    DataFrame with a Categorical ``bim_crs`` column comes back as a BimDataFrame. A polars
-    method that takes a function (``pipe``, a ``group_by`` loop) hands it the plain frame,
-    which the bimpolars functions take as well. ``concat`` stacks models.
+    DataFrame with a geometry column in a BIM CRS comes back as a BimDataFrame. A polars method
+    that takes a function (``pipe``, a ``group_by`` loop) hands it the plain frame, which the
+    bimpolars functions take as well.
 
     Args:
-        frame (pl.DataFrame): The elements, one row each. A ``bim_crs`` column of PROJJSON
-            text, String or Categorical, becomes ``CRS_DTYPE``; pyproj must read every value.
-        crs (CRSLike | None): The BIM CRS of a frame without the ``bim_crs`` column, in any
-            form: PROJJSON (see ``bimpolars.engineering_crs``), a ``pyproj.CRS``, or user
-            input such as ``"EPSG:7415"``. It is stored as PROJJSON text in a new ``bim_crs``
-            column, where ``MODEL_COLUMNS`` puts it (see ``with_crs_column``). A frame that
-            has the column already must hold ``crs`` on every row; ``bimpolars.set_crs``
-            replaces a CRS.
+        frame (pl.DataFrame): The elements, one row each. Its geometry columns are geopolars
+            columns, or what bimpolars kept before geopolars: ISO WKB in ``Binary`` columns,
+            ``bbox`` as a plain ``BBOX_DTYPE`` Struct and the CRS in a ``bim_crs`` column.
+        crs (CRSLike | None): The BIM CRS, in any form: PROJJSON (see
+            ``bimpolars.engineering_crs``), a ``pyproj.CRS``, or user input such as
+            ``"EPSG:7415"``. It labels the geometry columns that name no CRS; a column that
+            names one must be in it already (``bimpolars.set_crs`` replaces a CRS). Needed when
+            no geometry column names a CRS.
 
     Attributes:
-        frame (pl.DataFrame): The elements, one row each, ``bim_crs`` included.
+        frame (pl.DataFrame): The elements, one row each.
         crs (pyproj.CRS): The BIM CRS as a ``pyproj.CRS``, like ``GeoDataFrame.crs``.
         projjson (dict[str, Any]): The BIM CRS as a PROJJSON dict.
 
     Raises:
         TypeError: If ``frame`` is not a polars DataFrame.
-        TypeError: If the ``bim_crs`` column is neither String nor Categorical.
-        ValueError: If the frame has no ``bim_crs`` column and ``crs`` is not given.
-        ValueError: If ``crs`` is given and the ``bim_crs`` column does not hold it on every row.
-        ValueError: If a ``bim_crs`` value or ``crs`` is not a CRS pyproj can read.
-        ValueError: If ``crs`` is PROJJSON without a ``type``.
+        TypeError: If a geometry column is neither its geopolars type nor WKB or a Struct.
+        ValueError: If the frame has no ``bbox``, ``footprint`` or ``lightbim`` column for the CRS.
+        ValueError: If no geometry column names a CRS and ``crs`` is not given.
+        ValueError: If the geometry columns name different CRSs, or ``crs`` differs from theirs.
+        ValueError: If a ``bim_crs`` column holds several CRSs, or nulls.
+        ValueError: If the CRS is not one pyproj can read, or PROJJSON without a ``type``.
     """
 
     __slots__ = ("_frame",)
@@ -169,91 +181,37 @@ class BimDataFrame:
     def __init__(self, frame: pl.DataFrame, crs: CRSLike | None = None) -> None:
         if not isinstance(frame, pl.DataFrame):
             raise TypeError(f"frame must be a polars DataFrame, not {type(frame).__name__}")
-        if CRS_COLUMN in frame.columns:
-            dtype = frame.schema[CRS_COLUMN]
-            if dtype == pl.String:
-                frame = frame.with_columns(pl.col(CRS_COLUMN).cast(CRS_DTYPE))
-            elif dtype != CRS_DTYPE:
-                raise TypeError(
-                    f"the {CRS_COLUMN} column must hold PROJJSON text, String or Categorical, "
-                    f"not {dtype}"
-                )
-            texts = _texts(frame[CRS_COLUMN])
-            for text in texts:
-                _crs_of(text)
-        if crs is not None:
-            projjson = _as_projjson(crs)
-            given = _crs_of(crs_text(projjson))
-            if CRS_COLUMN not in frame.columns:
-                frame = with_crs_column(frame, projjson)
-            elif frame[CRS_COLUMN].null_count() or not all(
-                _crs_of(text).is_exact_same(given) for text in texts
-            ):
-                raise ValueError(
-                    f"the frame's {CRS_COLUMN} column does not hold the CRS {given.name!r} on "
-                    f"every row: it is {_describe(frame[CRS_COLUMN])}; use bimpolars.set_crs "
-                    "to replace it"
-                )
-        elif CRS_COLUMN not in frame.columns:
-            raise ValueError(
-                f"the frame has no {CRS_COLUMN} column: pass its CRS, BimDataFrame(frame, crs)"
-            )
-        self._frame = frame
+        given = None if crs is None else crs_text(_as_projjson(crs))
+        self._frame = _model_frame(frame, given)
 
     @property
     def frame(self) -> pl.DataFrame:
-        """The elements, one row each, with the ``bim_crs`` column."""
+        """The elements, one row each: a polars DataFrame with geopolars geometry columns."""
         return self._frame
 
     @property
     def crs(self) -> pyproj.CRS:
-        """The BIM CRS as a ``pyproj.CRS``: the one CRS of ``bim_crs``, read on every call.
+        """The BIM CRS as a ``pyproj.CRS``: the CRS the geometry dtypes name, read on every call.
 
-        Values that pyproj reads as exactly the same CRS count as one, so the same PROJJSON
-        with its keys in another order, or after a round trip through pyproj, is one CRS.
-        An in-place polars method (``bdf.extend(...)``) changes the CRS with the rows.
+        An in-place polars method (``bdf.extend(...)``) changes the CRS with the columns.
 
         Raises:
-            ValueError: If ``bim_crs`` holds more than one CRS, or nulls.
-            ValueError: If the frame has no rows, and so no CRS.
+            ValueError: If the geometry columns lost their CRS or name different ones.
         """
         return _crs_of(self._crs_text())
 
     @property
     def projjson(self) -> dict[str, Any]:
-        """The BIM CRS as PROJJSON: the one value of ``bim_crs``, parsed.
+        """The BIM CRS as PROJJSON, parsed from the geometry dtypes.
 
         Raises:
             ValueError: As ``crs`` raises it.
         """
-        projjson: dict[str, Any] = json.loads(self._crs_text())
-        return projjson
+        return _projjson_of(self._crs_text())
 
     def _crs_text(self) -> str:
-        """The ``bim_crs`` value of the one CRS the rows are in."""
-        if CRS_COLUMN not in self._frame.columns:
-            raise ValueError(
-                f"the BimDataFrame lost its {CRS_COLUMN} column to an in-place polars method, "
-                "such as drop_in_place"
-            )
-        column = self._frame[CRS_COLUMN]
-        if not len(column):
-            raise ValueError(
-                f"a BimDataFrame with no rows has no CRS: the {CRS_COLUMN} of its rows gives it"
-            )
-        texts = _texts(column)
-        first = _crs_of(texts[0]) if texts else None
-        if (
-            first is None
-            or column.null_count()
-            or not all(_crs_of(text).is_exact_same(first) for text in texts[1:])
-        ):
-            raise ValueError(
-                f"a BimDataFrame needs one CRS here, but its {CRS_COLUMN} column holds "
-                f"{_describe(column)}; take the rows of one CRS first, for example with "
-                f"group_by({CRS_COLUMN!r})"
-            )
-        return texts[0]
+        """The CRS text the geometry columns in the BIM CRS name."""
+        return bim_crs_text(self._frame)
 
     def __len__(self) -> int:
         return len(self._frame)
@@ -269,9 +227,10 @@ class BimDataFrame:
     def __getattr__(self, name: str) -> Any:
         """Hands polars attributes and methods through to ``frame``.
 
-        A result that is a DataFrame with a Categorical ``bim_crs`` column comes back as a
-        BimDataFrame; anything else as it is: a Series, a scalar, a frame without ``bim_crs``
-        or one in which it became something else (counts from ``null_count``, text from
+        A result that is a DataFrame with a geometry column in a BIM CRS (``bbox``,
+        ``footprint`` or ``lightbim`` as a geopolars column) comes back as a BimDataFrame;
+        anything else as it is: a Series, a scalar, a frame without those columns or one in
+        which they became something else (counts from ``null_count``, text from
         ``describe``). BimDataFrame arguments go in as their frames, so
         ``bdf.join(other, on="id")`` works. A method that changes the frame in place changes
         this BimDataFrame's frame.
@@ -313,20 +272,16 @@ class BimDataFrame:
         return nw.from_native(self._frame)._compliant_frame
 
     def __repr__(self) -> str:
-        return f"BimDataFrame({len(self)} rows, crs={_label(self._frame)})\n{_named(self._frame)!r}"
+        return f"BimDataFrame({len(self)} rows, crs={_label(self._frame)})\n{self._frame!r}"
 
     def _repr_html_(self) -> str:
-        return (
-            f"<p><b>BimDataFrame</b>: crs {_label(self._frame)}</p>"
-            f"{_named(self._frame)._repr_html_()}"
-        )
+        return f"<p><b>BimDataFrame</b>: crs {_label(self._frame)}</p>{self._frame._repr_html_()}"
 
     def _display_(self) -> object:
         """What marimo shows: the CRS name above an interactive table of the frame.
 
-        The table shows each row's ``bim_crs`` as the name of its CRS, so that a frame of
-        several CRSs says which row is in which, and the WKB geometry columns as the start of
-        their WKT. Only the display changes: the values stay PROJJSON and WKB.
+        The table shows the geometry columns as the start of their WKT. Only the display
+        changes: the values stay geopolars geometries, so a selection wraps again.
         """
         mo = importlib.import_module("marimo")  # only marimo calls this, so it is there
         header = mo.md(f"**BimDataFrame**: crs {_label(self._frame)}")
@@ -334,27 +289,27 @@ class BimDataFrame:
         return mo.vstack([header, table])
 
     def with_frame(self, frame: pl.DataFrame) -> BimDataFrame:
-        """Wraps another frame, in this model's CRS when the frame has no ``bim_crs`` column.
+        """Wraps another frame, in this model's CRS when its geometry names none.
 
-        A frame that kept ``bim_crs`` (a filtered or joined one) is in the CRS its rows say;
-        one that lost it (a ``select`` without it, or a frame built from scratch) gets this
-        model's.
+        A frame whose geometry columns kept their CRS (a filtered or joined one) is in that
+        CRS; geometry columns without one (built from scratch, or WKB) get this model's.
 
         Args:
-            frame (pl.DataFrame): The new elements.
+            frame (pl.DataFrame): The new elements, with a ``bbox``, ``footprint`` or
+                ``lightbim`` column.
 
         Returns:
             BimDataFrame: A BimDataFrame of ``frame``.
 
         Raises:
-            ValueError: If ``frame`` lacks ``bim_crs`` and this model has no single CRS.
+            ValueError: As ``BimDataFrame`` raises it, for a frame without those columns.
         """
-        if CRS_COLUMN in frame.columns:
+        if _wrap(frame) is not frame:
             return BimDataFrame(frame)
         return BimDataFrame(frame, self.projjson)
 
     def equals(self, other: object) -> bool:
-        """Whether another BimDataFrame has the same frame, ``bim_crs`` included.
+        """Whether another BimDataFrame has the same frame, the CRS of its columns included.
 
         Args:
             other (object): Anything; only a BimDataFrame can be equal.
@@ -367,24 +322,25 @@ class BimDataFrame:
         return self._frame.equals(other._frame)
 
     def write_parquet(self, file: str | Path | IO[bytes], **kwargs: Any) -> None:
-        """Writes the frame to Parquet, ``bim_crs`` included.
+        """Writes the frame to (Geo)Parquet, the CRS of every geometry column included.
 
         The file metadata gets a ``METADATA_KEY`` entry with the layout version,
-        ``{"version": 2}``. Every column, nested ones included, reads back with its dtype
-        through ``read_parquet``; ``bim_crs`` is stored once per row group, as a
-        dictionary.
+        ``{"version": 3}``. The geometry columns are written by
+        ``bimpolars.geoparquet.write_geoparquet``: ``footprint``, ``lightbim`` and ``geog``
+        as ISO WKB (``geopolars.Wkb`` with their CRS), which every GeoParquet reader takes,
+        ``bbox`` as its ``geopolars.BoxXYZ``. ``read_parquet`` reads them back as the
+        geopolars types they had, and every other column with its dtype.
 
         A frame with a geometry column of ``bimpolars.geoparquet.GEOMETRY_COLUMNS`` is
         written as GeoParquet: the file metadata also gets the ``geo`` entry of
         ``bimpolars.geoparquet.geo_metadata``, with the first such column as the primary
         geometry (``geog`` in OGC:CRS84h, from ``bimpolars.geobim.with_geog``, before
-        ``footprint`` in the BIM CRS, from ``bimpolars.simple_features``), each with its
-        CRS, and ``bbox`` named as the covering of the columns in the BIM CRS (the x and y
-        fields each footprint lies within), so that GeoParquet readers find the footprints
-        with their CRS and skip row groups for a spatial filter. GeoParquet gives a column one
-        CRS, so a frame with ``footprint`` or ``lightbim`` needs one BIM CRS; ``geog`` alone
-        needs none, and a frame without rows writes those columns with a null CRS, which
-        GeoParquet reads as unknown.
+        ``footprint`` in the BIM CRS, from ``bimpolars.simple_features``), each with its CRS
+        as PROJJSON, and ``bbox`` named as the covering of the columns in the BIM CRS (the x
+        and y fields each footprint lies within), so that GeoParquet readers find the
+        footprints with their CRS and skip row groups for a spatial filter. bimpolars writes
+        that entry itself, so leave polars' own GeoParquet writer
+        (``POLARS_GEOPARQUET_WRITE``) off.
 
         Args:
             file (str | Path | IO[bytes]): Where to write: a path or a binary file object.
@@ -392,56 +348,49 @@ class BimDataFrame:
                 is written too, except that its ``METADATA_KEY`` entry is replaced by the
                 one described above, and its ``geo`` entry too when the frame has a geometry
                 column.
-
-        Raises:
-            ValueError: If the frame has rows, ``footprint`` or ``lightbim``, and no single CRS.
         """
         metadata = dict(kwargs.pop("metadata", None) or {})
         metadata[METADATA_KEY] = json.dumps({"version": METADATA_VERSION})
-        present = [column for column in GEOMETRY_COLUMNS if column in self._frame.columns]
-        if present:
-            in_bim_crs = any(column not in COLUMN_CRS for column in present)
-            crs = self.projjson if in_bim_crs and len(self) else None
-            metadata[GEO_METADATA_KEY] = json.dumps(geo_metadata(self._frame, crs))
-        self._frame.write_parquet(file, metadata=metadata, **kwargs)
+        write_geoparquet(file, self._frame, metadata=metadata, **kwargs)
 
     @classmethod
     def read_parquet(cls, source: str | Path | IO[bytes]) -> BimDataFrame:
         """Reads a Parquet file that ``write_parquet`` wrote.
 
-        A file with the ``bim_crs`` column reads as it is, also without the
-        ``METADATA_KEY`` entry (written by polars from ``frame``, say). A file of
-        layout version 1 has its CRS in that entry instead, and gets the ``bim_crs`` column
-        from it.
+        A file of layout 3 has the CRS in the dtypes of its geometry columns, which also
+        holds for one that polars wrote from ``frame``. A file of layout 2 has a ``bim_crs``
+        column, and one of layout 1 the CRS in its ``METADATA_KEY`` entry; both get the CRS
+        on their geometry columns.
 
         Args:
             source (str | Path | IO[bytes]): The path or binary file object to read.
 
         Returns:
-            BimDataFrame: The BimDataFrame, ``bim_crs`` included.
+            BimDataFrame: The BimDataFrame, its geometry columns as geopolars columns.
 
         Raises:
-            ValueError: If the file has neither ``bim_crs`` nor ``METADATA_KEY`` of layout 1.
             ValueError: If its metadata has a layout this version does not read.
+            ValueError: As ``BimDataFrame`` raises it, for a file whose geometry names no CRS.
         """
         raw = pl.read_parquet_metadata(source).get(METADATA_KEY)
         metadata = json.loads(raw) if raw is not None else {}
         version = metadata.get("version")
-        if raw is not None and version not in (1, METADATA_VERSION):
+        if raw is not None and version not in (1, 2, METADATA_VERSION):
             raise ValueError(
                 f"the {METADATA_KEY!r} metadata has layout version {version!r}; this version "
-                f"of bimpolars reads 1 and {METADATA_VERSION}"
+                f"of bimpolars reads 1 to {METADATA_VERSION}"
             )
         if hasattr(source, "seek"):
             source.seek(0)
         frame = pl.read_parquet(source)
+        frame = frame.with_columns(
+            geo.from_wkb(column, GEOMETRY_TYPES[column]).alias(column)
+            for column in GEOMETRY_COLUMNS
+            if isinstance(frame.schema.get(column), geo.Wkb)
+            and GEOMETRY_TYPES[column] is not geo.Wkb
+        )
         if version == 1:
             return cls(frame, metadata["crs"])
-        if CRS_COLUMN not in frame.columns:
-            raise ValueError(
-                f"not a BimDataFrame: the Parquet file has no {CRS_COLUMN!r} column, and no "
-                f"{METADATA_KEY!r} metadata with the CRS"
-            )
         return cls(frame)
 
 
@@ -452,7 +401,7 @@ def read_parquet(source: str | Path | IO[bytes]) -> BimDataFrame:
         source (str | Path | IO[bytes]): The path or binary file object to read.
 
     Returns:
-        BimDataFrame: The BimDataFrame, ``bim_crs`` included.
+        BimDataFrame: The BimDataFrame, its geometry columns as geopolars columns.
     """
     return BimDataFrame.read_parquet(source)
 
@@ -460,36 +409,49 @@ def read_parquet(source: str | Path | IO[bytes]) -> BimDataFrame:
 def concat(
     bdfs: Iterable[BimDataFrame | pl.DataFrame], *, how: ConcatMethod = "vertical"
 ) -> BimDataFrame:
-    """Stacks models into one BimDataFrame, every row keeping its own CRS, like ``pl.concat``.
+    """Stacks models in one BIM CRS into one BimDataFrame, like ``pl.concat``.
 
-    Models in different CRSs stack too, each row with its own ``bim_crs``: the result then
-    has no single ``BimDataFrame.crs``, and ``bimpolars.to_crs`` refuses it. Move the
-    models into one CRS first (``bimpolars.to_crs``) to work on them as one.
+    A geopolars column has one CRS, so the models must share theirs. Models whose CRSs pyproj
+    reads as exactly the same, written differently, stack in the CRS of the first. Move models
+    in different CRSs into one first, with ``bimpolars.to_crs``, or declare the one they
+    share with ``bimpolars.set_crs``.
 
     Args:
         bdfs (Iterable[BimDataFrame | pl.DataFrame]): The models: BimDataFrames, or polars
-            DataFrames with the ``bim_crs`` column.
+            DataFrames that ``BimDataFrame`` takes.
         how (ConcatMethod): How the columns line up, as for ``pl.concat``: ``"vertical"`` needs the
             same columns, ``"diagonal"`` fills the missing ones with nulls, and the ``_relaxed``
             variants cast to a common dtype.
 
     Returns:
-        BimDataFrame: The rows of every model, in order.
+        BimDataFrame: The rows of every model, in order, in the CRS of the first.
 
     Raises:
         TypeError: If an item is neither a BimDataFrame nor a polars DataFrame.
-        ValueError: If there are no models, or the result has no valid ``bim_crs`` column.
+        ValueError: If there are no models.
+        ValueError: If the models are in different CRSs.
     """
-    frames: list[pl.DataFrame] = []
+    models: list[BimDataFrame] = []
     for bdf in bdfs:
         if isinstance(bdf, BimDataFrame):
-            frames.append(bdf.frame)
+            models.append(bdf)
         elif isinstance(bdf, pl.DataFrame):
-            frames.append(bdf)
+            models.append(BimDataFrame(bdf))
         else:
             raise TypeError(f"concat stacks BimDataFrames, not {type(bdf).__name__}")
-    if not frames:
+    if not models:
         raise ValueError("concat needs at least one BimDataFrame")
+    text = models[0]._crs_text()
+    frames = [models[0].frame]
+    for model in models[1:]:
+        other = model._crs_text()
+        if other != text and not _crs_of(other).is_exact_same(_crs_of(text)):
+            names = ", ".join(repr(_name(t)) for t in dict.fromkeys(m._crs_text() for m in models))
+            raise ValueError(
+                f"concat stacks models in one BIM CRS, and these are in {names}: move them into "
+                "one with bimpolars.to_crs, or declare the one they share with bimpolars.set_crs"
+            )
+        frames.append(with_bim_crs(model.frame, text))
     return BimDataFrame(pl.concat(frames, how=how))
 
 
@@ -497,54 +459,135 @@ def as_bim_dataframe(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
     """A model as a BimDataFrame, for the functions that take either.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame, or a polars DataFrame with the
-            ``bim_crs`` column (one that a polars method such as ``pipe`` or a ``group_by`` loop
-            handed out).
+        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame, or a polars DataFrame that
+            ``BimDataFrame`` takes (one that a polars method such as ``pipe`` or a ``group_by``
+            loop handed out).
 
     Returns:
         BimDataFrame: ``bdf`` itself, or the frame as a BimDataFrame.
 
     Raises:
         TypeError: As ``BimDataFrame`` raises it, for anything else.
-        ValueError: As ``BimDataFrame`` raises it, for a frame without a valid ``bim_crs``.
+        ValueError: As ``BimDataFrame`` raises it, for a frame whose geometry names no CRS.
     """
     return bdf if isinstance(bdf, BimDataFrame) else BimDataFrame(bdf)
 
 
-def with_crs_column(frame: pl.DataFrame, projjson: Mapping[str, Any]) -> pl.DataFrame:
-    """The frame with ``bim_crs`` set to one CRS on every row.
+def with_bim_crs(frame: pl.DataFrame, crs: str) -> pl.DataFrame:
+    """The frame with ``crs`` as the label of every geometry column in the BIM CRS.
 
-    A frame that has the column keeps it in its place. A frame without it gets it where
-    ``MODEL_COLUMNS`` puts it, right after the frame's last model column (``bbox`` in a
-    model a reader built), or last if it has none, so that a model has one column order
-    however it got its CRS.
+    Only the label changes, as with ``bimpolars.set_crs``: no coordinate moves. ``geog`` keeps
+    OGC:CRS84h.
 
     Args:
         frame (pl.DataFrame): The elements.
-        projjson (Mapping[str, Any]): The CRS as PROJJSON.
+        crs (str): The CRS text (``bimpolars.crs.crs_text``).
 
     Returns:
-        pl.DataFrame: The frame with the CRS in ``bim_crs``, as ``CRS_DTYPE``.
+        pl.DataFrame: The frame, its ``bbox``, ``footprint`` and ``lightbim`` labelled ``crs``.
     """
-    column = pl.lit(crs_text(projjson), dtype=CRS_DTYPE).alias(CRS_COLUMN)
+    return frame.with_columns(
+        labelled(frame, column, crs)
+        for column in BIM_CRS_COLUMNS
+        if column in frame.columns and frame.schema[column] != geometry_dtype(column, crs)
+    )
+
+
+def _model_frame(frame: pl.DataFrame, given: str | None) -> pl.DataFrame:
+    """The frame of a BimDataFrame: geopolars geometry columns, all labelled with one BIM CRS."""
+    legacy = None
     if CRS_COLUMN in frame.columns:
-        return frame.with_columns(column)
-    names = frame.columns
-    model = [index for index, name in enumerate(names) if name in MODEL_COLUMNS]
-    at = model[-1] + 1 if model else len(names)
-    return frame.select(*names[:at], column, *names[at:])
+        legacy = _legacy_crs(frame[CRS_COLUMN])
+        frame = frame.drop(CRS_COLUMN)
+    present = [column for column in BIM_CRS_COLUMNS if column in frame.columns]
+    if not present:
+        raise ValueError(
+            "a BimDataFrame keeps its BIM CRS in the dtype of its bbox, footprint or lightbim "
+            "column, and the frame has none of them"
+        )
+    labels = {column: crs_label(frame.schema[column]) for column in present}
+    named = list(dict.fromkeys(text for text in labels.values() if text is not None))
+    if legacy is not None:
+        named.append(legacy)
+    # The frame's own label wins over the same CRS written another way, so nothing relabels
+    target = named[0] if named else given
+    if target is None:
+        raise ValueError(
+            "no geometry column of the frame names a CRS: pass the BIM CRS, "
+            "BimDataFrame(frame, crs)"
+        )
+    target_crs = _crs_of(target)
+    for text in named[1:]:
+        if text != target and not _crs_of(text).is_exact_same(target_crs):
+            raise ValueError(
+                "the geometry columns of the frame name different CRSs: "
+                + ", ".join(repr(_name(text)) for text in named)
+                + "; a BimDataFrame has one BIM CRS"
+            )
+    if given is not None and given != target and not _crs_of(given).is_exact_same(target_crs):
+        raise ValueError(
+            f"the frame's geometry is in the CRS {target_crs.name!r}, not {_name(given)!r}: "
+            "use bimpolars.set_crs to replace it"
+        )
+    if not target.startswith("{"):
+        target = crs_text(target_crs.to_json_dict())  # PROJJSON for GeoParquet
+    frame = with_bim_crs(frame, target)
+    if GEOG_COLUMN in frame.columns and not is_geometry(frame.schema[GEOG_COLUMN]):
+        frame = frame.with_columns(labelled(frame, GEOG_COLUMN, GEOG_CRS))
+    return frame
 
 
-def crs_text(projjson: Mapping[str, Any]) -> str:
-    """The text a ``bim_crs`` column holds for a CRS: its PROJJSON, compact.
+def bim_crs_text(frame: pl.DataFrame) -> str:
+    """The BIM CRS of a frame as the text its geometry dtypes hold.
 
     Args:
-        projjson (Mapping[str, Any]): The CRS as PROJJSON.
+        frame (pl.DataFrame): The frame of a BimDataFrame.
 
     Returns:
-        str: The JSON text, without spaces.
+        str: The CRS text (``bimpolars.crs.crs_text``) of ``bbox``, ``footprint`` and ``lightbim``.
+
+    Raises:
+        ValueError: If those columns are missing, name no CRS or name different ones.
     """
-    return json.dumps(projjson, separators=(",", ":"))
+    labels = {
+        column: crs_label(frame.schema[column])
+        for column in BIM_CRS_COLUMNS
+        if column in frame.columns
+    }
+    texts = set(labels.values())
+    if not labels or None in texts:
+        raise ValueError(
+            "the BimDataFrame lost the CRS of its geometry columns to an in-place polars "
+            "method, such as drop_in_place"
+        )
+    if len(texts) > 1:
+        raise ValueError(
+            "the geometry columns of the BimDataFrame name different CRSs: "
+            + ", ".join(f"{column} {_name(text)!r}" for column, text in labels.items() if text)
+        )
+    text: str = texts.pop()  # type: ignore[assignment]
+    return text
+
+
+def _legacy_crs(column: pl.Series) -> str | None:
+    """The one CRS of a ``bim_crs`` column of layout 2, None when it has no rows."""
+    texts: list[str] = column.drop_nulls().unique(maintain_order=True).cast(pl.String).to_list()
+    if not texts and not column.null_count():
+        return None
+    first = _crs_of(texts[0]) if texts else None
+    if (
+        first is None
+        or column.null_count()
+        or not all(_crs_of(text).is_exact_same(first) for text in texts[1:])
+    ):
+        names = ", ".join(repr(_name(text)) for text in texts)
+        nulls = f" and {column.null_count()} nulls" if column.null_count() else ""
+        raise ValueError(
+            f"the frame's {CRS_COLUMN} column holds {names or 'no CRS'}{nulls}; a BimDataFrame "
+            f"has one BIM CRS: take the rows of one CRS first, for example with "
+            f"group_by({CRS_COLUMN!r})"
+        )
+    return texts[0]
 
 
 def _as_projjson(crs: CRSLike) -> dict[str, Any]:
@@ -559,13 +602,18 @@ def _as_projjson(crs: CRSLike) -> dict[str, Any]:
 
 
 def _wrap(value: Any) -> Any:
-    """A DataFrame with a Categorical ``bim_crs`` as a BimDataFrame; anything else as it is.
+    """A DataFrame with a geometry column in a BIM CRS as a BimDataFrame; anything else as it is.
 
-    Only Categorical: polars keeps that dtype through the methods that keep the column a CRS
-    (``filter``, ``join``, ``with_columns``), and gives another to the ones that turn it into
-    something else (``null_count``, ``describe``, ``implode``).
+    Only a column of its own geopolars type with a CRS counts: polars keeps the dtype through
+    the methods that keep the column a geometry (``filter``, ``join``, ``with_columns``), and
+    gives another to the ones that turn it into something else (``null_count``, ``describe``,
+    ``geopolars.to_wkt``).
     """
-    if isinstance(value, pl.DataFrame) and value.schema.get(CRS_COLUMN) == CRS_DTYPE:
+    if isinstance(value, pl.DataFrame) and any(
+        isinstance(value.schema.get(column), GEOMETRY_TYPES[column])
+        and crs_label(value.schema[column])
+        for column in BIM_CRS_COLUMNS
+    ):
         return BimDataFrame(value)
     return value
 
@@ -575,92 +623,48 @@ def _unwrap(value: Any) -> Any:
     return value.frame if isinstance(value, BimDataFrame) else value
 
 
-def _texts(column: pl.Series) -> list[str]:
-    """The distinct values of a ``bim_crs`` column, in order of first appearance."""
-    texts: list[str] = column.drop_nulls().unique(maintain_order=True).cast(pl.String).to_list()
-    return texts
-
-
 @functools.lru_cache(maxsize=64)
 def _crs_of(text: str) -> pyproj.CRS:
-    """The CRS of a ``bim_crs`` value, parsed once for every frame that holds it."""
+    """The CRS of a geometry dtype's label, parsed once for every frame that holds it."""
     try:
-        projjson = json.loads(text)
-        if not isinstance(projjson, dict) or "type" not in projjson:
-            raise ValueError("it is not a JSON object with a 'type'")
-        return pyproj.CRS.from_json_dict(projjson)
+        if text.startswith("{"):
+            projjson = json.loads(text)
+            if not isinstance(projjson, dict) or "type" not in projjson:
+                raise ValueError("it is not a JSON object with a 'type'")
+            return pyproj.CRS.from_json_dict(projjson)
+        return pyproj.CRS.from_user_input(text)
     except (ValueError, pyproj.exceptions.CRSError) as error:
         start = text if len(text) <= 60 else f"{text[:60]}..."
-        raise ValueError(
-            f"the {CRS_COLUMN} column must hold CRSs as PROJJSON text, but it holds "
-            f"{start!r}: {error}"
-        ) from None
+        raise ValueError(f"pyproj cannot read the CRS {start!r}: {error}") from None
 
 
-def _names(column: pl.Series) -> list[str]:
-    """The names of the CRSs a ``bim_crs`` column holds, in order of first appearance."""
-    return [_crs_of(text).name for text in _texts(column)]
+def _projjson_of(text: str) -> dict[str, Any]:
+    """The PROJJSON of a geometry dtype's label."""
+    if text.startswith("{"):
+        projjson: dict[str, Any] = json.loads(text)
+        return projjson
+    return _crs_of(text).to_json_dict()
 
 
-def _describe(column: pl.Series) -> str:
-    """What a ``bim_crs`` column holds, for an error message."""
-    names = _names(column)
-    parts = []
-    if len(names) == 1:
-        parts.append(f"the CRS {names[0]!r}")
-    elif names:
-        parts.append(f"{len(names)} CRSs: " + ", ".join(repr(name) for name in names))
-    nulls = column.null_count()
-    if nulls:
-        parts.append(f"{nulls} of {len(column)} rows without a CRS (null)")
-    if not len(column):
-        parts.append("no rows")
-    return " and ".join(parts)
-
-
-def _named(frame: pl.DataFrame) -> pl.DataFrame:
-    """The frame with each ``bim_crs`` value as the name of its CRS, for a text display."""
-    if CRS_COLUMN not in frame.columns:
-        return frame
-    names = {text: _crs_of(text).name for text in _texts(frame[CRS_COLUMN])}
-    return frame.with_columns(pl.col(CRS_COLUMN).cast(pl.String).replace(names))
+def _name(text: str) -> str:
+    """The name of the CRS of a label, for a message."""
+    return str(_crs_of(text).name)
 
 
 def _display_formats(frame: pl.DataFrame) -> dict[str, Callable[[Any], str | None]]:
-    """The ``format_mapping`` of marimo's table: CRS names for ``bim_crs``, WKT for WKB."""
+    """The ``format_mapping`` of marimo's table: the geometry columns as WKT."""
     formats: dict[str, Callable[[Any], str | None]] = {}
-    if CRS_COLUMN in frame.columns:
-        formats[CRS_COLUMN] = _crs_name
     for name in GEOMETRY_COLUMNS:
-        if frame.schema.get(name) == pl.Binary:
+        if is_geometry(frame.schema.get(name)):
             # geog is in degrees, where the seventh decimal is about a centimetre
             precision = 7 if name == GEOG_COLUMN else 3
-            formats[name] = functools.partial(_wkt, precision=precision)
+            formats[name] = functools.partial(wkt_of, precision=precision, length=_WKT_LENGTH)
     return formats
 
 
-def _crs_name(text: str | None) -> str | None:
-    """The name of the CRS of a ``bim_crs`` value, for a display."""
-    return None if text is None else _crs_of(text).name
-
-
-def _wkt(wkb: bytes | None, *, precision: int) -> str | None:
-    """The start of a WKB geometry's WKT, for a display."""
-    if wkb is None:
-        return None
-    geometry = shapely.from_wkb(wkb, on_invalid="ignore")
-    if geometry is None:
-        return "(not WKB)"
-    text = shapely.to_wkt(geometry, rounding_precision=precision)
-    return text if len(text) <= _WKT_LENGTH else f"{text[:_WKT_LENGTH]}…"
-
-
 def _label(frame: pl.DataFrame) -> str:
-    """The CRS of a frame's ``bim_crs`` as a display shows it: one name, or what it holds."""
-    if CRS_COLUMN not in frame.columns:
-        return f"(no {CRS_COLUMN} column)"
-    column = frame[CRS_COLUMN]
-    names = _names(column)
-    if len(names) == 1 and not column.null_count():
-        return repr(names[0])
-    return f"({_describe(column)})"
+    """The BIM CRS of a frame as a display shows it: its name, or what went wrong."""
+    try:
+        return repr(_name(bim_crs_text(frame)))
+    except ValueError as error:
+        return f"({error})"

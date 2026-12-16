@@ -1,14 +1,15 @@
 # bimpolars
 
-Building Information Models in polars DataFrames with geometry columns.
+Building Information Models in [geopolars](https://github.com/pola-rs/geopolars) DataFrames.
 
 A `BimDataFrame` is one BIM model: a [polars](https://pola.rs) DataFrame with one row per
-element, with or without geometry, and the coordinate reference system of that geometry, the
-BIM CRS, in a `bim_crs` column of
-[PROJJSON](https://proj.org/en/stable/specifications/projjson.html) text. Meshes and bounding
-boxes are plain nested columns and footprints are WKB, so the whole model filters, joins and
-aggregates like any other DataFrame, keeps its CRS while it does, and round-trips through
-Parquet, as GeoParquet once it has footprints.
+element, with or without geometry, whose geometry columns are geopolars (GeoArrow) columns.
+Their dtypes carry the coordinate reference system of the model, the BIM CRS, as
+[PROJJSON](https://proj.org/en/stable/specifications/projjson.html), also when it is a plain
+engineering CRS of a model that is not placed on earth yet. Bounding boxes are
+`geopolars.BoxXYZ`, footprints `geopolars.MultiPolygonXYZ` and meshes plain nested columns, so
+the whole model filters, joins and aggregates like any other DataFrame, keeps its CRS while it
+does, and round-trips through Parquet, as GeoParquet once it has footprints.
 
 ```python
 import polars as pl
@@ -17,7 +18,7 @@ import bimpolars
 bdf = bimpolars.read_ifc("sixty5_O-S1-CON-structural-engineering.ifc")
 bdf.schema
 # id: String, name: String, class: Categorical, properties: Struct, container: String,
-# elevation: Float64, native_geom: List(Struct), mesh: Struct, bbox: Struct, bim_crs: Categorical
+# elevation: Float64, native_geom: List(Struct), mesh: Struct, bbox: BoxXYZ(crs=<the BIM CRS>)
 
 columns = bdf.filter(pl.col("class") == "IfcColumn")  # a BimDataFrame, CRS and all
 columns.select(
@@ -30,7 +31,7 @@ columns.select(
 # Outline the elements, not the voids of the openings; the storeys stay to place the footprints
 elements = bdf.filter(pl.col("class") != "IfcOpeningElement")
 bdf = bimpolars.simple_features(elements)
-bdf.schema  # + footprint_ref: String, footprint: Binary (ISO WKB)
+bdf.schema  # + footprint_ref: String, footprint: MultiPolygonXYZ(crs=<the BIM CRS>)
 bdf.write_parquet("sixty5.parquet")  # GeoParquet: footprint is the primary geometry
 bimpolars.read_parquet("sixty5.parquet").equals(bdf)  # True, CRS included
 
@@ -62,28 +63,38 @@ uv add "bimpolars[ifc]"  # with ifcopenshell, for read_ifc
 uv add "bimpolars[speckle]"  # with specklepy, for Speckle bundles
 ```
 
-The core depends on polars, numpy, shapely and pyproj, so georeferencing needs no extra.
+The core depends on polars, geopolars, numpy, shapely and pyproj, so georeferencing needs no
+extra.
 Reading IFC (ifcopenshell) is the extra `[ifc]`: `import bimpolars` does not import
 ifcopenshell, `bimpolars.read_ifc` does on first use. Reading a Speckle version from its v3
 objects needs no specklepy; building those objects from a Speckle bundle does, and is the
 extra `[speckle]` (see [Speckle](#speckle)).
 
 A CRS goes in in any form pyproj reads: PROJJSON, a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
-or WKT (`bimpolars.CRSLike`). A `BimDataFrame` stores it as PROJJSON text in its `bim_crs`
-column, the same value on every row of one model, which is what its GeoParquet and glTF
-metadata carry, and hands it out as a `pyproj.CRS` (`bdf.crs`), like `GeoDataFrame.crs`, and
-as a PROJJSON dict (`bdf.projjson`). `bim_crs` covers the BIM geometry columns (`mesh`,
-`bbox`, `native_geom`, `footprint`, `lightbim`), not `geog`, which is always OGC:CRS84h.
+or WKT (`bimpolars.CRSLike`). A `BimDataFrame` stores it as PROJJSON text in the dtypes of its
+geometry columns in the BIM CRS (`bbox`, `footprint`, `lightbim`), which is what its GeoParquet
+and glTF metadata carry, and hands it out as a `pyproj.CRS` (`bdf.crs`), like
+`GeoDataFrame.crs`, and as a PROJJSON dict (`bdf.projjson`). `mesh`, `native_geom` and
+`elevation` are in the BIM CRS of `bbox`; `geog` is always OGC:CRS84h. One model has one BIM
+CRS, as one geopolars column has one CRS.
 
-Since the CRS travels with the rows, polars works on the BimDataFrame itself: `bdf.filter(...)`,
-`bdf.join(...)` and `bdf.with_columns(...)` give a BimDataFrame, `bdf["id"]` is the Series,
-`"id" in bdf` and `for column in bdf` go over the columns, and `pl.DataFrame(bdf)` and DuckDB
-read it through the Arrow stream. The bimpolars functions also take the plain polars frames
-that `bdf.pipe(...)` and a `group_by` loop hand out, as long as they kept `bim_crs`.
-`bimpolars.concat(bdfs)` stacks models, every row keeping its own CRS; a frame whose rows are
-in more than one CRS, or that has no rows, has no `bdf.crs` (it raises and says why) and
-`to_crs` refuses it. A notebook shows each row's CRS by its name in the `bim_crs` column and
-the WKB columns as WKT, display only; `mo.ui.table(bdf)` works too, with the raw values.
+Since the CRS travels with the columns, polars works on the BimDataFrame itself:
+`bdf.filter(...)`, `bdf.join(...)` and `bdf.with_columns(...)` give a BimDataFrame, `bdf["id"]`
+is the Series, `"id" in bdf` and `for column in bdf` go over the columns, and
+`pl.DataFrame(bdf)`, pyarrow and DuckDB read it through the Arrow stream, CRS included. A frame
+without rows keeps its CRS. The bimpolars functions also take the plain polars frames that
+`bdf.pipe(...)` and a `group_by` loop hand out. `bimpolars.concat(bdfs)` stacks models in one
+BIM CRS and refuses models in different ones: move them into one with `to_crs`, or stack only
+their `geog`. A notebook shows the CRS by its name and the geometry columns as WKT, display
+only; `mo.ui.table(bdf)` works too.
+
+The geopolars functions work on the columns (`geopolars.to_wkt("footprint")`,
+`geopolars.is_valid_ogc(...)`). Two caveats for a model: measure with
+`distance_method="planar"` (the default measures on the ellipsoid, and refuses an engineering
+CRS), and move a model with `bimpolars.to_crs`, not `geopolars.to_crs`, whose bundled PROJ
+cannot read the grid files of transformations such as RDNAPTRANS2018
+(see [Georeferencing](#georeferencing)). polars' `struct` methods refuse a `BoxXYZ`: read
+`bbox` through `pl.col("bbox").ext.storage().struct.field("xmin")`.
 
 ## Functions
 
@@ -107,23 +118,25 @@ the WKB columns as WKT, display only; `mo.ui.table(bdf)` works too, with the raw
     intersection). Breps and other solids are left out, so a list can describe part of a body;
     null when there is no sweep. LightBIM takes a member's axis or midplane from it.
   - `mesh`: `{vertices, faces, styles}` with flat vertices, faces sorted by style, and each
-    style's `name`, `rgba` and `face_count`; `bbox`: `{xmin, ymin, zmin, xmax, ymax, zmax}`.
+    style's `name`, `rgba` and `face_count`; `bbox`: a `geopolars.BoxXYZ` over
+    `{xmin, ymin, zmin, xmax, ymax, zmax}` (`BBOX_DTYPE`), in the model's engineering CRS.
     Rows without geometry have a null `mesh` and `bbox`.
 - `simple_features(bdf, *, lightbim=False, kind=None)`: adds the plan footprint of every row
   with a mesh, in two columns, and with `lightbim=True` the three columns of
   [LightBIM](#lightbim):
   - `footprint`: the outline of the mesh in plan, the union of its triangles projected to the
-    XY plane, as `POLYGON Z` or `MULTIPOLYGON Z` in ISO WKB (`Binary`), lying flat at the
-    level of the `footprint_ref` row. Holes and separate parts survive. A mesh with no plan
-    area (all triangles vertical) gets `POLYGON Z EMPTY`; a row without a mesh gets null.
+    XY plane, as a `geopolars.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
+    lying flat at the level of the `footprint_ref` row. Holes and separate parts survive. A
+    mesh with no plan area (all triangles vertical) gets `MULTIPOLYGON Z EMPTY`; a row
+    without a mesh gets null.
     Every mesh is outlined, an `IfcOpeningElement`'s void included: filter openings out first
     for a plan of the elements.
   - `footprint_ref`: the `id` of the row whose level the footprint lies at: the row's
     `container` when that has an `elevation` (the storey, for most elements), else the row
     itself at the lowest z of its mesh.
   Every row's `container` must be in the frame: filter the elements, but keep the spatial
-  rows, or `simple_features` raises. Decode the column with
-  `shapely.from_wkb(bdf["footprint"].to_numpy())`.
+  rows, or `simple_features` raises. For shapely, decode the column with
+  `bimpolars.geometry.geometries(bdf["footprint"])`.
 - `bimpolars.lightbim.lightbim_features(bdf, *, kind=None)`: the LightBIM columns on their own,
   for a frame that has its footprints. The class table is `bimpolars.lightbim.CLASSES`.
 - `plan_outline(vertices, faces)`: the plan outline of one triangle mesh as a 2D shapely
@@ -135,17 +148,17 @@ the WKB columns as WKT, display only; `mo.ui.table(bdf)` works too, with the raw
   the `IfcOpeningElement` rows. See [glTF](#gltf).
 - `triangles_glb(groups)`: any triangles in metres, z up, as flat-shaded binary glTF: per
   material name an `(n, 3, 3)` array of corners and an RGB or RGBA colour in 0..1.
-- `BimDataFrame(frame, crs=None)`: the wrapper of a frame with a `bim_crs` column, or of one
-  without it and a CRS in any form, which becomes the column. It has `.frame`, `.crs` (a
-  `pyproj.CRS`), `.projjson`, `.with_frame()` (a frame without `bim_crs` in this model's CRS),
-  `.equals()`, `.write_parquet()` and `BimDataFrame.read_parquet()`, and every polars
-  DataFrame method.
-- `concat(bdfs, *, how="vertical")`: stacks BimDataFrames (or polars frames with `bim_crs`)
-  like `pl.concat`, every row keeping its CRS (`how` is `"vertical"`, `"diagonal"` or their
-  `_relaxed` variants).
-- `read_parquet(source)`: reads a `BimDataFrame` back, CRS included: it is the `bim_crs`
-  column. The `bimpolars` key of the Parquet file metadata holds the layout version,
-  `{"version": 2}`; a file of version 1, which kept the CRS there, gets the column on read.
+- `BimDataFrame(frame, crs=None)`: the wrapper of a frame whose geometry columns name their
+  CRS, or of one whose geometry names none (WKB, a plain `bbox` Struct) and a CRS in any form,
+  which becomes their label. It has `.frame`, `.crs` (a `pyproj.CRS`), `.projjson`,
+  `.with_frame()` (a frame whose geometry names no CRS gets this model's), `.equals()`,
+  `.write_parquet()` and `BimDataFrame.read_parquet()`, and every polars DataFrame method.
+- `concat(bdfs, *, how="vertical")`: stacks BimDataFrames (or polars frames that
+  `BimDataFrame` takes) in one BIM CRS like `pl.concat` (`how` is `"vertical"`, `"diagonal"`
+  or their `_relaxed` variants); models in different CRSs are refused.
+- `read_parquet(source)`: reads a `BimDataFrame` back, CRS included: it is in the dtypes. The
+  `bimpolars` key of the Parquet file metadata holds the layout version, `{"version": 3}`;
+  files of version 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
 - `engineering_crs(name, *, unit, datum)`: a plain EngineeringCRS as PROJJSON in a given
   length unit (a known name, a `LinearUnit(name, conversion_factor)`, or a CRS or a model whose
   unit it copies), which a model without georeferencing gets. `bdf.crs.axis_info[0].unit_name`
@@ -215,11 +228,11 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   IfcMapConversion: `degrees(atan2(XAxisOrdinate, XAxisAbscissa))`). PROJ then chains BIM CRS
   → compound CRS → anything.
 - `set_crs(bdf, crs)`: declares the CRS the coordinates are in (PROJJSON, a `pyproj.CRS` or
-  user input such as `"EPSG:7415"`): it rewrites `bim_crs` and leaves the geometry alone, like
-  `GeoDataFrame.set_crs`. The CRS must have three axes.
+  user input such as `"EPSG:7415"`): it relabels the geometry columns and leaves the
+  coordinates alone, like `GeoDataFrame.set_crs`. The CRS must have three axes.
 - `to_crs(bdf, crs)`: moves the model to another CRS with one pyproj transformation, like
-  `GeoDataFrame.to_crs`: the `mesh` vertices, the WKB columns in the BIM CRS (`footprint`
-  and `lightbim`; never `geog`) and the storey `elevation`s (at the plan centre of the
+  `GeoDataFrame.to_crs`: the `mesh` vertices, the geometry columns in the BIM CRS
+  (`footprint` and `lightbim`; never `geog`) and the storey `elevation`s (at the plan centre of the
   model) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
   the old `bbox` when the frame has no `mesh` column) and the footprints are kept inside it.
   The target must have three axes, so that the meshes keep one unit per axis: `"EPSG:7415"`,
@@ -230,12 +243,12 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   differently projected target nulls it. `lightbim_qa.deviation`, a length, is scaled by the
   same matrix into the target's unit (1500 mm becomes 1.5 m in EPSG:7415), and nulled when the
   transformation is not affine. A derived CRS is passed through its base CRS, because PROJ
-  otherwise applies a 3D Helmert transformation to heights still in the model's unit. A frame
-  whose `bim_crs` holds more than one CRS is refused; move each CRS's rows on their own (for
-  example over `bdf.group_by("bim_crs")`).
+  otherwise applies a 3D Helmert transformation to heights still in the model's unit. It works
+  with pyproj and labels the moved columns with the target CRS; `geopolars.to_crs` would run
+  its own PROJ, which reads no grid files and does not go through the base CRS.
 - `with_geog(bdf)`: adds `geog`, the `footprint` of every row in OGC:CRS84h (longitude and
-  latitude in degrees, ellipsoidal height in metres on WGS 84: `bimpolars.crs.CRS84H`), as
-  ISO WKB, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
+  latitude in degrees, ellipsoidal height in metres on WGS 84: `bimpolars.crs.CRS84H`), as a
+  `geopolars.MultiPolygonXYZ`, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
   so the column exports to GeoJSON as it is (`GeoDataFrame.to_json()`, `shapely.to_geojson`,
   DuckDB's `ST_AsGeoJSON`), and the written GeoParquet takes it as the primary geometry (see
   [GeoParquet](#geoparquet)). The model keeps its own CRS and `footprint`, and `to_crs` never
@@ -257,9 +270,10 @@ transformation that is good to about a metre, and passes NAP heights off as elli
 ## GeoParquet
 
 `write_parquet` on a frame with a `geog`, `footprint` or `lightbim` column writes
-[GeoParquet 1.1](https://geoparquet.org): the file metadata gets a `geo` entry
+[GeoParquet 1.1](https://geoparquet.org): those columns go to disk as ISO WKB, which every
+GeoParquet reader takes, and the file metadata gets a `geo` entry
 (`bimpolars.geoparquet.geo_metadata`) that lists each of them WKB encoded with its geometry
-types and its CRS as PROJJSON: `footprint` in the BIM CRS, `geog` in OGC:CRS84h. The first
+types and the CRS its dtype names, as PROJJSON: `footprint` in the BIM CRS, `geog` in OGC:CRS84h. The first
 one present is the primary geometry column (`bimpolars.geoparquet.GEOMETRY_COLUMNS`): `geog`
 when `with_geog` added it, so that a reader that takes the primary column has longitude and
 latitude, else `footprint`. When the frame has its `bbox` column, the entry also names that
@@ -276,6 +290,10 @@ find the footprints with their CRS, and can skip row groups with the bbox:
 
 ```python
 geopandas.read_parquet("sixty5.parquet", columns=["id", "footprint"], bbox=(0, 0, 10_000, 10_000))
+
+# The geog of models in different BIM CRSs, which do not stack as models, for one web map
+web = pl.concat([bdf.frame.select("id", "class", "geog") for bdf in placed_models])
+bimpolars.geoparquet.write_geoparquet("web.parquet", web)
 ```
 
 ```sql
@@ -285,7 +303,7 @@ SELECT id, ST_Area(footprint) FROM read_parquet('sixty5.parquet') WHERE bbox.xma
 
 `lightbim` is a GeoParquet geometry column too, listed after `footprint` with the same CRS and
 covering: every reduction lies within its row's `bbox`. `mesh` and `native_geom` are not GeoParquet
-geometries; they share the BIM CRS of `bim_crs`.
+geometries; they share the BIM CRS of `bbox`.
 
 ## LightBIM
 
@@ -301,7 +319,8 @@ bdf.select(
 )
 ```
 
-- `lightbim`: ISO WKB with Z in the BIM CRS. The `member` of `lightbim_kind` sets it: a
+- `lightbim`: a `geopolars.Wkb` column (ISO WKB with Z) in the BIM CRS, since it holds lines
+  and polygons, which no one native geopolars type does. The `member` of `lightbim_kind` sets it: a
   `curve` (beam, column, brace, pile) is a `LINESTRING Z` along its axis, a `surface` (slab,
   wall, plate, roof) a `POLYGON Z` on its midplane with the holes and parts of its mesh (a wall
   with windows), a `support` (footing, raft) the footprint at its bearing level (the bottom of

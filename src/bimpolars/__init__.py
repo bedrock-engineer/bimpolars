@@ -1,8 +1,9 @@
 """Building Information Models in polars DataFrames with geometry columns.
 
-A ``BimDataFrame`` holds one BIM model: a polars DataFrame with one row per element and
-the BIM CRS of their geometry in its ``bim_crs`` column, as PROJJSON text, read as a
-``pyproj.CRS``. Polars methods work on it directly, and ``concat`` stacks models.
+A ``BimDataFrame`` holds one BIM model: a geopolars DataFrame with one row per element, whose
+geometry columns carry the BIM CRS in their dtypes, as PROJJSON text, read as a
+``pyproj.CRS``. Polars and geopolars work on it directly, and ``concat`` stacks models in one
+CRS.
 ``read_ifc`` fills it from
 an IFC file and ``read_speckle`` from the v3 objects of a Speckle version
 (``version_objects``), ``simple_features`` adds the plan footprint of every element,

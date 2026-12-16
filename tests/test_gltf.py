@@ -361,9 +361,9 @@ def test_sixty5_structural_glb(sixty5_structural: BimDataFrame) -> None:
     assert len(loaded.faces) == 177_130
     assert len(loaded.vertices) == 3 * 177_130
     bbox = rows.select(
-        pl.col("bbox").struct.field(f).min()
+        pl.col("bbox").ext.storage().struct.field(f).min()
         if f.endswith("min")
-        else pl.col("bbox").struct.field(f).max()
+        else pl.col("bbox").ext.storage().struct.field(f).max()
         for f in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")
     ).row(0)
     low, high = y_up(bbox[:3]) * scale, y_up(bbox[3:]) * scale
