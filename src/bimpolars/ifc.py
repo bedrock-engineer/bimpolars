@@ -75,7 +75,7 @@ def read_ifc(
       without any surface style get a null name and ifcopenshell's grey. Two surface styles
       with the same name but different colours give two entries with one name, so group by
       ``(name, rgba)`` when one material per style is needed.
-    - ``bbox``: the bounds of the mesh, a ``geopolars.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
+    - ``bbox``: the bounds of the mesh, a ``polars.geo.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
       whose dtype names the engineering CRS.
 
     The CRS is a plain engineering CRS in the model's length unit: the IFC's coordinates as they

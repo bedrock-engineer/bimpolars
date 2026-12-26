@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import geopolars as geo
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import pytest
 import shapely
 import shapely.errors

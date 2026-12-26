@@ -3,8 +3,8 @@ import io
 import json
 import re
 
-import geopolars as geo
 import polars as pl
+import polars.geo as geo
 import pyproj
 import pytest
 import shapely

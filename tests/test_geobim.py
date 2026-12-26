@@ -15,7 +15,7 @@ import polars as pl
 import pyproj
 import pytest
 import shapely
-from geopolars import BoxXYZ, MultiPolygonXYZ, to_wkb, to_wkt
+from polars.geo import BoxXYZ, MultiPolygonXYZ, to_wkb, to_wkt
 
 from bimpolars import (
     MESH_DTYPE,

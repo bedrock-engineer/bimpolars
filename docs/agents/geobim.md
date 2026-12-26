@@ -22,9 +22,9 @@ geopolars 0.1 has `to_crs`, but bimpolars keeps pyproj for the coordinate math (
 - geopolars bundles its own PROJ, built without TIFF: it finds the NSGI grids and then says
   `TIFF grid, but TIFF support disabled in this build`, and falls back without a warning
   (NAP 0 at Strijp-S comes out as 0.0 m ellipsoidal height, 43.92 m with the grids).
-- A direct `geopolars.to_crs` of a georeferenced BIM CRS meets the DerivedVerticalCRS ordering
+- A direct `polars.geo.to_crs` of a georeferenced BIM CRS meets the DerivedVerticalCRS ordering
   below (0.69 m at 50 m height); going through the base CRS is exact.
-- `geopolars.area` and `length` default to `distance_method="auto"`, which refuses an
+- `polars.geo.area` and `length` default to `distance_method="auto"`, which refuses an
   engineering CRS and measures a georeferenced BIM CRS on the ellipsoid (50,005,371 mm² for a
   50 m² plan): model quantities need `distance_method="planar"`.
 

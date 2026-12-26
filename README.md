@@ -7,7 +7,7 @@ element, with or without geometry, whose geometry columns are geopolars (GeoArro
 Their dtypes carry the coordinate reference system of the model, the BIM CRS, as
 [PROJJSON](https://proj.org/en/stable/specifications/projjson.html), also when it is a plain
 engineering CRS of a model that is not placed on earth yet. Bounding boxes are
-`geopolars.BoxXYZ`, footprints `geopolars.MultiPolygonXYZ` and meshes plain nested columns, so
+`polars.geo.BoxXYZ`, footprints `polars.geo.MultiPolygonXYZ` and meshes plain nested columns, so
 the whole model filters, joins and aggregates like any other DataFrame, keeps its CRS while it
 does, and round-trips through Parquet, as GeoParquet once it has footprints.
 
@@ -63,8 +63,9 @@ uv add "bimpolars[ifc]"  # with ifcopenshell, for read_ifc
 uv add "bimpolars[speckle]"  # with specklepy, for Speckle bundles
 ```
 
-The core depends on polars, geopolars, numpy, shapely and pyproj, so georeferencing needs no
-extra.
+The core depends on polars with its `geo` extra, numpy, shapely and pyproj, so georeferencing
+needs no extra of bimpolars. `polars[geo]` installs geopolars, which polars re-exports as
+`polars.geo`: bimpolars imports it as `import polars.geo as geo`.
 Reading IFC (ifcopenshell) is the extra `[ifc]`: `import bimpolars` does not import
 ifcopenshell, `bimpolars.read_ifc` does on first use. Reading a Speckle version from its v3
 objects needs no specklepy; building those objects from a Speckle bundle does, and is the
@@ -88,10 +89,10 @@ BIM CRS and refuses models in different ones: move them into one with `to_crs`, 
 their `geog`. A notebook shows the CRS by its name and the geometry columns as WKT, display
 only; `mo.ui.table(bdf)` works too.
 
-The geopolars functions work on the columns (`geopolars.to_wkt("footprint")`,
-`geopolars.is_valid_ogc(...)`). Two caveats for a model: measure with
+The geopolars functions work on the columns (`import polars.geo as geo`, then
+`geo.to_wkt("footprint")`, `geo.is_valid_ogc(...)`). Two caveats for a model: measure with
 `distance_method="planar"` (the default measures on the ellipsoid, and refuses an engineering
-CRS), and move a model with `bimpolars.to_crs`, not `geopolars.to_crs`, whose bundled PROJ
+CRS), and move a model with `bimpolars.to_crs`, not `polars.geo.to_crs`, whose bundled PROJ
 cannot read the grid files of transformations such as RDNAPTRANS2018
 (see [Georeferencing](#georeferencing)). polars' `struct` methods refuse a `BoxXYZ`: read
 `bbox` through `pl.col("bbox").ext.storage().struct.field("xmin")`.
@@ -118,14 +119,14 @@ cannot read the grid files of transformations such as RDNAPTRANS2018
     intersection). Breps and other solids are left out, so a list can describe part of a body;
     null when there is no sweep. LightBIM takes a member's axis or midplane from it.
   - `mesh`: `{vertices, faces, styles}` with flat vertices, faces sorted by style, and each
-    style's `name`, `rgba` and `face_count`; `bbox`: a `geopolars.BoxXYZ` over
+    style's `name`, `rgba` and `face_count`; `bbox`: a `polars.geo.BoxXYZ` over
     `{xmin, ymin, zmin, xmax, ymax, zmax}` (`BBOX_DTYPE`), in the model's engineering CRS.
     Rows without geometry have a null `mesh` and `bbox`.
 - `simple_features(bdf, *, lightbim=False, kind=None)`: adds the plan footprint of every row
   with a mesh, in two columns, and with `lightbim=True` the three columns of
   [LightBIM](#lightbim):
   - `footprint`: the outline of the mesh in plan, the union of its triangles projected to the
-    XY plane, as a `geopolars.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
+    XY plane, as a `polars.geo.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
     lying flat at the level of the `footprint_ref` row. Holes and separate parts survive. A
     mesh with no plan area (all triangles vertical) gets `MULTIPOLYGON Z EMPTY`; a row
     without a mesh gets null.
@@ -244,11 +245,11 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   same matrix into the target's unit (1500 mm becomes 1.5 m in EPSG:7415), and nulled when the
   transformation is not affine. A derived CRS is passed through its base CRS, because PROJ
   otherwise applies a 3D Helmert transformation to heights still in the model's unit. It works
-  with pyproj and labels the moved columns with the target CRS; `geopolars.to_crs` would run
+  with pyproj and labels the moved columns with the target CRS; `polars.geo.to_crs` would run
   its own PROJ, which reads no grid files and does not go through the base CRS.
 - `with_geog(bdf)`: adds `geog`, the `footprint` of every row in OGC:CRS84h (longitude and
   latitude in degrees, ellipsoidal height in metres on WGS 84: `bimpolars.crs.CRS84H`), as a
-  `geopolars.MultiPolygonXYZ`, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
+  `polars.geo.MultiPolygonXYZ`, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
   so the column exports to GeoJSON as it is (`GeoDataFrame.to_json()`, `shapely.to_geojson`,
   DuckDB's `ST_AsGeoJSON`), and the written GeoParquet takes it as the primary geometry (see
   [GeoParquet](#geoparquet)). The model keeps its own CRS and `footprint`, and `to_crs` never
@@ -319,7 +320,7 @@ bdf.select(
 )
 ```
 
-- `lightbim`: a `geopolars.Wkb` column (ISO WKB with Z) in the BIM CRS, since it holds lines
+- `lightbim`: a `polars.geo.Wkb` column (ISO WKB with Z) in the BIM CRS, since it holds lines
   and polygons, which no one native geopolars type does. The `member` of `lightbim_kind` sets it: a
   `curve` (beam, column, brace, pile) is a `LINESTRING Z` along its axis, a `surface` (slab,
   wall, plate, roof) a `POLYGON Z` on its midplane with the holes and parts of its mesh (a wall

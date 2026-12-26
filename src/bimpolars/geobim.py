@@ -286,7 +286,7 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     engineering CRS is not georeferenced, so pyproj knows no transformation from it:
     ``set_crs`` a georeferenced BIM CRS first.
 
-    pyproj does the coordinate maths rather than ``geopolars.to_crs``: the PROJ that geopolars
+    pyproj does the coordinate maths rather than ``polars.geo.to_crs``: the PROJ that geopolars
     bundles reads no GeoTIFF grids (the NSGI grids of RDNAPTRANS2018 among them), and a direct
     transformation of a georeferenced BIM CRS meets the ordering issue of the next paragraph.
 
@@ -437,7 +437,7 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
     """Adds ``geog``: the ``footprint`` of every row in OGC:CRS84h, for GeoJSON and the web.
 
     ``geog`` is the footprint moved to longitude and latitude in degrees and ellipsoidal height
-    in metres on WGS 84, a ``geopolars.MultiPolygonXYZ`` labelled with ``bimpolars.crs.CRS84H``:
+    in metres on WGS 84, a ``polars.geo.MultiPolygonXYZ`` labelled with ``bimpolars.crs.CRS84H``:
     null exactly when ``footprint`` is, and ``MULTIPOLYGON Z EMPTY`` where the footprint is.
     That is the CRS GeoJSON (RFC 7946) means by its coordinates, so the column exports to
     GeoJSON as it is, and

@@ -13,7 +13,7 @@ the `geog` column ([geobim.md](geobim.md)).
   `{"crs": ...}`), one CRS per column, compared as text (#51). bimpolars writes it as compact
   PROJJSON (`crs.crs_text`), so one CRS always gets one text and models in it stack.
   `src/bimpolars/geometry.py` holds the columns and their types (`GEOMETRY_TYPES`):
-  `bbox` is a `geopolars.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
+  `bbox` is a `polars.geo.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
   and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
 - `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
   CRS fresh from a reader; `geog` always carries OGC:CRS84h (`geometry.GEOG_CRS`). `mesh`,
@@ -39,7 +39,7 @@ the `geog` column ([geobim.md](geobim.md)).
   `geometry.labelled` / `frame.with_bim_crs` put the types and the CRS back.
 - `__getattr__` and `__getitem__` hand polars through and wrap a DataFrame result that still
   has `bbox`, `footprint` or `lightbim` as its geopolars type with a CRS (`null_count`,
-  `describe`, `implode` and `geopolars.to_wkt` turn it into something else and come back as
+  `describe`, `implode` and `polars.geo.to_wkt` turn it into something else and come back as
   polars); `__contains__` and `__iter__` go over the columns, like polars;
   `__arrow_c_stream__` serves `pl.DataFrame(bdf)`, pyarrow and DuckDB, the GeoArrow
   extension metadata included. The public functions take a polars DataFrame with labelled

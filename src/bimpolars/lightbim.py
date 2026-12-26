@@ -6,10 +6,10 @@ plane it bears on, anything else to its footprint at the height of its centre of
 ``bimpolars.simple_features`` with ``lightbim=True`` adds that reduction next to the
 footprint, in the three columns of ``LIGHTBIM_COLUMNS``:
 
-- ``lightbim``: the reduction as ISO WKB with Z, in a ``geopolars.Wkb`` column labelled
+- ``lightbim``: the reduction as ISO WKB with Z, in a ``polars.geo.Wkb`` column labelled
   with the BIM CRS (``LIGHTBIM_DTYPE``): a ``LINESTRING Z`` for a curve member, a
   ``POLYGON Z`` or ``MULTIPOLYGON Z`` for the others. No native geopolars type holds lines
-  and polygons in one column, so decode the kind you want with ``geopolars.from_wkb``.
+  and polygons in one column, so decode the kind you want with ``polars.geo.from_wkb``.
 - ``lightbim_kind`` (``KIND_DTYPE``): ``member`` (curve, surface, support or mass, which
   sets the geometry), ``role`` (beam, column, brace, pile, slab, wall, plate, roof, footing,
   raft, stair or ramp) and ``load_bearing``.
@@ -37,10 +37,10 @@ from __future__ import annotations
 import math
 from typing import Any, NamedTuple
 
-import geopolars as geo
 import numpy as np
 import numpy.typing as npt
 import polars as pl
+import polars.geo as geo
 import shapely
 
 from bimpolars.features import _clamp_xy, plan_outline

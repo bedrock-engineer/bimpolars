@@ -3,7 +3,7 @@
 A ``BimDataFrame`` fresh from a reader has its geometry as meshes. The GIS side
 of a project wants each element as a simple feature: here its footprint, the outline of the
 mesh in plan, placed flat at the level of the storey the element belongs to. The footprint is a
-``geopolars.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
+``polars.geo.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
 and the frame writes as GeoParquet (see ``bimpolars.geoparquet``).
 """
 
@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import geopolars as geo
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import shapely
 import shapely.errors
 
@@ -42,7 +42,7 @@ def simple_features(
 
     Two columns are added (or replaced):
 
-    - ``footprint``: the mesh's outline in plan, a ``geopolars.MultiPolygonXYZ``
+    - ``footprint``: the mesh's outline in plan, a ``polars.geo.MultiPolygonXYZ``
       (``FOOTPRINT_DTYPE``) labelled with the BIM CRS. It is the union of the mesh's
       triangles projected to the XY plane, so holes and separate parts survive, lying flat at
       the elevation of the ``footprint_ref`` row. A mesh whose triangles are all vertical has

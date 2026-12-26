@@ -9,8 +9,8 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO, Any, Literal
 
-import geopolars as geo
 import polars as pl
+import polars.geo as geo
 import pyproj
 
 from bimpolars.crs import CRSLike, crs_text, resolve_crs
@@ -76,7 +76,7 @@ BBOX_DTYPE = pl.Struct(
 )
 """The storage of the ``bbox`` column: the axis-aligned bounds of a mesh, in model coordinates.
 
-The column is a ``geopolars.BoxXYZ`` over this Struct, labelled with the BIM CRS. polars'
+The column is a ``polars.geo.BoxXYZ`` over this Struct, labelled with the BIM CRS. polars'
 ``struct`` methods refuse the extension type, so read the bounds through its storage:
 ``pl.col("bbox").ext.storage().struct.field("xmin")``.
 """
@@ -135,9 +135,9 @@ class BimDataFrame:
     """BIM elements: a geopolars DataFrame whose geometry columns carry the BIM CRS.
 
     The frame has one row per element, with or without geometry. The columns the readers fill
-    are listed in ``MODEL_COLUMNS``. ``bbox`` is a ``geopolars.BoxXYZ`` whose dtype names the
+    are listed in ``MODEL_COLUMNS``. ``bbox`` is a ``polars.geo.BoxXYZ`` whose dtype names the
     BIM CRS, and so are the dtypes of the simple-feature columns of ``bimpolars.simple_features``
-    (``footprint``, a ``geopolars.MultiPolygonXYZ``, and ``lightbim``, a ``geopolars.Wkb``).
+    (``footprint``, a ``polars.geo.MultiPolygonXYZ``, and ``lightbim``, a ``polars.geo.Wkb``).
     ``geog`` is always OGC:CRS84h. ``mesh``, ``native_geom`` and ``elevation`` have no geopolars
     type and are in the BIM CRS of the others. Fresh from a reader the BIM CRS is a plain
     engineering CRS (``bimpolars.engineering_crs``), and after ``bimpolars.set_crs`` a
@@ -327,8 +327,8 @@ class BimDataFrame:
         The file metadata gets a ``METADATA_KEY`` entry with the layout version,
         ``{"version": 3}``. The geometry columns are written by
         ``bimpolars.geoparquet.write_geoparquet``: ``footprint``, ``lightbim`` and ``geog``
-        as ISO WKB (``geopolars.Wkb`` with their CRS), which every GeoParquet reader takes,
-        ``bbox`` as its ``geopolars.BoxXYZ``. ``read_parquet`` reads them back as the
+        as ISO WKB (``polars.geo.Wkb`` with their CRS), which every GeoParquet reader takes,
+        ``bbox`` as its ``polars.geo.BoxXYZ``. ``read_parquet`` reads them back as the
         geopolars types they had, and every other column with its dtype.
 
         A frame with a geometry column of ``bimpolars.geoparquet.GEOMETRY_COLUMNS`` is
@@ -607,7 +607,7 @@ def _wrap(value: Any) -> Any:
     Only a column of its own geopolars type with a CRS counts: polars keeps the dtype through
     the methods that keep the column a geometry (``filter``, ``join``, ``with_columns``), and
     gives another to the ones that turn it into something else (``null_count``, ``describe``,
-    ``geopolars.to_wkt``).
+    ``polars.geo.to_wkt``).
     """
     if isinstance(value, pl.DataFrame) and any(
         isinstance(value.schema.get(column), GEOMETRY_TYPES[column])
