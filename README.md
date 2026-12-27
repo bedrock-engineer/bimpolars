@@ -24,6 +24,8 @@ That has two advantages:
 
 The [demo](https://bedrock-engineer.github.io/bimpolars/) shows the structural model of Sixty5, a
 building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
+The viewer comes from [specklewidgets](https://github.com/bedrock-engineer/specklestuff), and the
+neighbors from PDOK's 3D BAG.
 
 ## The BimDataFrame
 
