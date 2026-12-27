@@ -1,169 +1,244 @@
 ---
 title: Getting started
-description: Read a building into a DataFrame, query it, and put it on the map.
+description: Rebuild buildingSMART's Hello Wall as a BimDataFrame, query it, and place it on earth.
 ---
 
-In this tutorial you read the structural model of Sixty5, a building in Eindhoven, into a DataFrame.
-You count its columns per storey, place it on earth, and save it as a file that GeoPandas and DuckDB
-can read.
+*Hello Wall* is buildingSMART's small example of IFC5, the next version of IFC: a wall with two
+windows, in front of a room. In this tutorial you rebuild it as a
+BimDataFrame. You don't need an IFC file, or a program that reads one.
+
+<div class="dark:sl-hidden">
+
+![Hello Wall: a wall with two windows in front of a room](../../../assets/hello-wall-light.svg)
+
+</div>
+<div class="light:sl-hidden">
+
+![Hello Wall: a wall with two windows in front of a room](../../../assets/hello-wall-dark.svg)
+
+</div>
+
+The original is
+[hello-wall.ifcx](https://github.com/buildingSMART/IFC5-development/blob/main/examples/Hello%20Wall/hello-wall.ifcx),
+in IFCX, the JSON format of IFC5. It's still in alpha, so the file can change.
 
 ## Install
 
 bimpolars isn't on PyPI yet. Install it from GitHub, for Python 3.12 or newer:
 
 ```sh
-uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
-uv add geopandas duckdb
+uv add "bimpolars @ git+https://github.com/bedrock-engineer/bimpolars"
 ```
 
-The extra `[ifc]` adds ifcopenshell, which reads the IFC file. GeoPandas and DuckDB are only for the
-last step.
+## Describe the elements
 
-## Read an IFC file
+A BimDataFrame starts as a Polars DataFrame with one row per element. The ids are those of the
+original. The wall, the windows and the room are all boxes, so a `bbox` column is enough geometry:
 
 ```python
 import bimpolars as bpl
 import polars as pl
 
-# The structural model of Sixty5 as IFC (7 MB), downloaded on first use
-bimdf = bpl.read_ifc(bpl.data.fetch(bpl.data.SIXTY5_STRUCTURAL))
-bimdf["class"].value_counts(sort=True)
+
+def box(x, y, z, length, width, height):
+    return {
+        "xmin": x, "ymin": y, "zmin": z,
+        "xmax": x + length, "ymax": y + width, "zmax": z + height,
+    }
+
+
+STOREY = "44af358b-3160-4063-8a89-a868335ff3b5"
+SPACE = "e3035b71-bd9f-4cdc-86fd-b56e2f4605b6"
+WALL = "93791d5d-5beb-437b-b8ec-2f1f0ba4bf3b"
+WINDOW = "2c2d549f-f9fe-4e22-8590-562fda81a690"
+WINDOW_001 = "592504dc-469a-44d6-9ae8-c801b591679b"
+
+elements = pl.DataFrame(
+    {
+        "id": [STOREY, SPACE, WALL, WINDOW, WINDOW_001],
+        "class": [
+            "IfcBuildingStorey", "IfcSpace", "IfcWall", "IfcWindow", "IfcWindow",
+        ],
+        "name": ["My Storey", "My Space", "Wall", "Window", "Window_001"],
+        "parent_id": [None, STOREY, STOREY, WALL, WALL],
+        "bbox": [
+            None,
+            box(0, 0.1, 0, 10, 4, 3),
+            box(0, 0, 0, 10, 0.1, 3),
+            box(1.768, 0, 1, 0.9, 0.05, 1.2),
+            box(4.947, 0, 1, 0.9, 0.05, 1.2),
+        ],
+    },
+    schema_overrides={"bbox": bpl.BBOX_DTYPE},
+)
 ```
 
-```text
-shape: (13, 2)
-┌─────────────────────────┬───────┐
-│ class                   ┆ count │
-│ ---                     ┆ ---   │
-│ cat                     ┆ u32   │
-╞═════════════════════════╪═══════╡
-│ IfcOpeningElement       ┆ 1284  │
-│ IfcColumn               ┆ 387   │
-│ IfcBeam                 ┆ 354   │
-│ IfcWallStandardCase     ┆ 296   │
-│ IfcPile                 ┆ 146   │
-│ …                       ┆ …     │
-│ IfcBuildingStorey       ┆ 19    │
-│ IfcWall                 ┆ 3     │
-│ IfcBuildingElementProxy ┆ 1     │
-│ IfcBuilding             ┆ 1     │
-│ IfcSite                 ┆ 1     │
-└─────────────────────────┴───────┘
-```
+The storey has no geometry. It's still a row, because the wall and the room are in it.
 
-`bimdf` is a [BimDataFrame](bim-dataframe.md) with 2687 rows. Not every row is something you can
-touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys have no shape at all.
+## Give them a BIM CRS
 
-## Count the columns per storey
-
-Polars methods work on a BimDataFrame. The storeys are rows too, and the `container` of an element
-is the `id` of its storey, so a join gives every column its storey:
+Numbers aren't geometry until you know what they're measured in and from where:
 
 ```python
-storeys = bimdf.filter(pl.col("class") == "IfcBuildingStorey").select(
-    container="id", storey="name", level="elevation"
+bpl.BimDataFrame(elements)
+```
+
+```text
+ValueError: no geometry column of the frame names a CRS: pass the BIM CRS,
+BimDataFrame(frame, crs)
+```
+
+This model has its own origin and is in meters. That's an *engineering CRS*:
+
+```python
+crs = bpl.engineering_crs("Hello Wall", unit="metre")
+bimdf = bpl.BimDataFrame(elements, crs)
+bimdf.select("name", "class", "bbox")
+```
+
+```text
+BimDataFrame(5 rows, crs='Hello Wall')
+shape: (5, 3)
+┌────────────┬───────────────────┬────────────────────────────────┐
+│ name       ┆ class             ┆ bbox                           │
+│ ---        ┆ ---               ┆ ---                            │
+│ str        ┆ str               ┆ ext[box[xyz]]                  │
+╞════════════╪═══════════════════╪════════════════════════════════╡
+│ My Storey  ┆ IfcBuildingStorey ┆ null                           │
+│ My Space   ┆ IfcSpace          ┆ {0.0,0.1,0.0,10.0,4.1,3.0}     │
+│ Wall       ┆ IfcWall           ┆ {0.0,0.0,0.0,10.0,0.1,3.0}     │
+│ Window     ┆ IfcWindow         ┆ {1.768,0.0,1.0,2.668,0.05,2.2} │
+│ Window_001 ┆ IfcWindow         ┆ {4.947,0.0,1.0,5.847,0.05,2.2} │
+└────────────┴───────────────────┴────────────────────────────────┘
+```
+
+:::note[Coming from IFC]
+| In hello-wall.ifcx | In the BimDataFrame |
+| --- | --- |
+| a node's `path` | `id` |
+| the `children` of a node | `parent_id`, on the child |
+| the attribute `bsi::ifc::class` | `class` |
+| a mesh on a child node called `Body` | a geometry column, on the element itself |
+| a layer: a second file with more attributes | a join on `id` |
+:::
+
+## Query it
+
+How much concrete is in the wall? Take the windows out of it. Polars can't read inside a GeoPolars
+box yet, so `ext.storage()` turns the boxes into plain numbers first:
+
+```python
+sizes = (
+    bimdf.with_columns(pl.col("bbox").ext.storage())
+    .unnest("bbox")
+    .select(
+        "id", "class", "parent_id",
+        length=pl.col("xmax") - pl.col("xmin"),
+        width=pl.col("ymax") - pl.col("ymin"),
+        height=pl.col("zmax") - pl.col("zmin"),
+    )
 )
-(
-    bimdf.filter(pl.col("class") == "IfcColumn")
-    .join(storeys, on="container")
-    .group_by("storey", "level")
-    .len("columns")
-    .sort("level")
-    .head(6)
+windows = (
+    sizes.filter(pl.col("class") == "IfcWindow")
+    .group_by("parent_id")
+    .agg(
+        windows=pl.len(),
+        window_area=(pl.col("length") * pl.col("height")).sum(),
+    )
+)
+wall_area = pl.col("length") * pl.col("height") - pl.col("window_area")
+sizes.join(windows, left_on="id", right_on="parent_id").select(
+    "class", "windows", volume=wall_area * pl.col("width")
 )
 ```
 
 ```text
-shape: (6, 3)
-┌──────────────────────┬─────────┬─────────┐
-│ storey               ┆ level   ┆ columns │
-│ ---                  ┆ ---     ┆ ---     │
-│ str                  ┆ f64     ┆ u32     │
-╞══════════════════════╪═════════╪═════════╡
-│ 00 begane grond      ┆ 0.0     ┆ 24      │
-│ 01 eerste verdieping ┆ 4500.0  ┆ 17      │
-│ 02 tweede verdieping ┆ 7700.0  ┆ 16      │
-│ 03 derde verdieping  ┆ 10900.0 ┆ 16      │
-│ 04 vierde verdieping ┆ 14100.0 ┆ 16      │
-│ 05 vijfde verdieping ┆ 17300.0 ┆ 16      │
-└──────────────────────┴─────────┴─────────┘
+shape: (1, 3)
+┌─────────┬─────────┬────────┐
+│ class   ┆ windows ┆ volume │
+│ ---     ┆ ---     ┆ ---    │
+│ str     ┆ u32     ┆ f64    │
+╞═════════╪═════════╪════════╡
+│ IfcWall ┆ 2       ┆ 2.784  │
+└─────────┴─────────┴────────┘
 ```
 
-The levels are in millimeters, because this model is. bimpolars keeps the length unit of the source.
+That's 2.784 m³, the same as the `Volume` in buildingSMART's file.
+
+## Add a layer
+
+IFC5 adds data to a model in layers. The example comes with
+[a second file](https://github.com/buildingSMART/IFC5-development/blob/main/examples/Hello%20Wall/hello-wall-add-fire-rating-60.ifcx)
+that holds only the id of the wall and its fire rating. In a BimDataFrame, a layer is a join:
+
+```python
+fire_ratings = pl.DataFrame({"id": [WALL], "fire_rating": ["R60"]})
+bimdf = bimdf.join(fire_ratings, on="id", how="left", maintain_order="left")
+bimdf.select("name", "class", "fire_rating")
+```
+
+```text
+shape: (5, 3)
+┌────────────┬───────────────────┬─────────────┐
+│ name       ┆ class             ┆ fire_rating │
+│ ---        ┆ ---               ┆ ---         │
+│ str        ┆ str               ┆ str         │
+╞════════════╪═══════════════════╪═════════════╡
+│ My Storey  ┆ IfcBuildingStorey ┆ null        │
+│ My Space   ┆ IfcSpace          ┆ null        │
+│ Wall       ┆ IfcWall           ┆ R60         │
+│ Window     ┆ IfcWindow         ┆ null        │
+│ Window_001 ┆ IfcWindow         ┆ null        │
+└────────────┴───────────────────┴─────────────┘
+```
 
 ## Place it on earth
 
-The model has its own origin, so bimpolars doesn't know where it is yet. Moving it to the Dutch map
-grid fails:
-
-```python
-bpl.to_crs(bimdf, "EPSG:7415")
-```
-
-```text
-ValueError: pyproj knows no transformation from the BIM CRS 'MM16169 model coordinates' to
-'Amersfoort / RD New + NAP height'; a plain engineering CRS is not georeferenced: declare the
-model's CRS with set_crs and georeferenced_bim_crs first
-```
-
-The *BIM CRS* is the coordinate reference system the model is drawn in. Say where its origin is in
-the Dutch grid, how high it is above NAP in meters, and how it's rotated in degrees:
+Say the wall stands on Dam Square in Amsterdam. Give the position of its origin in the Dutch map
+grid, its height above NAP in meters, and its rotation in degrees:
 
 ```python
 crs = bpl.georeferenced_bim_crs(
-    "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bimdf, name="Sixty5"
+    "EPSG:7415", 121400, 487370, 2.0, 0, unit=bimdf, name="Hello Wall"
 )
 bimdf = bpl.set_crs(bimdf, crs)
-```
-
-`set_crs` doesn't move anything. It only declares where the model already is.
-[Georeferencing](guides/georeferencing.md) explains the numbers.
-
-## Put it on the map
-
-`simple_features` outlines every element in plan, and `with_geog` adds those outlines in longitude
-and latitude. Leave the openings out first, because they are holes and not elements:
-
-```python
-elements = bimdf.filter(pl.col("class") != "IfcOpeningElement")
-bpl.with_geog(bpl.simple_features(elements)).write_parquet("sixty5.parquet")
-```
-
-The file is [GeoParquet](guides/geoparquet.md). GeoPandas reads it with its CRS:
-
-```python
-import geopandas
-
-geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "geog"])
-geodf.crs.name  # 'WGS 84 longitude-latitude-height'
-```
-
-DuckDB reads the same file:
-
-```python
-import duckdb
-
-duckdb.sql("""
-    SELECT class, count(*) AS elements FROM 'sixty5.parquet'
-    GROUP BY class ORDER BY elements DESC LIMIT 5
-""")
+bpl.to_crs(bimdf, "EPSG:7415").select("name", "bbox")
 ```
 
 ```text
-┌─────────────────────┬──────────┐
-│        class        │ elements │
-│       varchar       │  int64   │
-├─────────────────────┼──────────┤
-│ IfcColumn           │      387 │
-│ IfcBeam             │      354 │
-│ IfcWallStandardCase │      296 │
-│ IfcPile             │      146 │
-│ IfcFooting          │      106 │
-└─────────────────────┴──────────┘
+BimDataFrame(5 rows, crs='Amersfoort / RD New + NAP height')
+shape: (5, 2)
+┌────────────┬─────────────────────────────────┐
+│ name       ┆ bbox                            │
+│ ---        ┆ ---                             │
+│ str        ┆ ext[box[xyz]]                   │
+╞════════════╪═════════════════════════════════╡
+│ My Storey  ┆ null                            │
+│ My Space   ┆ {121400.0,487370.1,2.0,121410.… │
+│ Wall       ┆ {121400.0,487370.0,2.0,121410.… │
+│ Window     ┆ {121401.768,487370.0,3.0,12140… │
+│ Window_001 ┆ {121404.947,487370.0,3.0,12140… │
+└────────────┴─────────────────────────────────┘
 ```
+
+`set_crs` only declares where the model is, and leaves its coordinates alone. `to_crs` moves it, here
+to the map grid. [Georeferencing](guides/georeferencing.md) explains both.
+
+## Save it
+
+```python
+bimdf.write_parquet("hello-wall.parquet")
+bpl.read_parquet("hello-wall.parquet").crs.name
+```
+
+```text
+'Hello Wall georeferenced BIM CRS'
+```
+
+The BIM CRS is in the file, so whoever reads it knows where the wall is.
 
 ## Next
 
 - [The BimDataFrame](bim-dataframe.md): its columns and its CRS
-- [Georeferencing](guides/georeferencing.md): placing your own model on earth
+- [Read an IFC file](guides/ifc.md): the same steps with a real building
 - [Functions](reference/functions.md): everything bimpolars can do

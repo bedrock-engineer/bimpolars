@@ -22,7 +22,7 @@ That has two advantages:
 > bimpolars is a concept in the prototype stage. Columns and functions still change without
 > notice.
 
-The [demo](https://bedrock-engineer.github.io/bimpolars/demo/) shows the structural model of Sixty5, a
+The [demo](https://bedrock-engineer.github.io/bimpolars/) shows the structural model of Sixty5, a
 building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
 The viewer comes from [specklewidgets](https://github.com/bedrock-engineer/specklestuff), and the
 neighbors from PDOK's 3D BAG.
@@ -149,8 +149,11 @@ which is only needed to build objects from a Speckle bundle.
 
 ## Guide
 
+- [Getting started](docs/src/content/docs/getting-started.md): build a BimDataFrame by hand, from
+  buildingSMART's Hello Wall
 - [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): the CRS, polars methods and Parquet
 - [Functions](docs/src/content/docs/reference/functions.md): every public function
+- [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
 - [Georeferencing](docs/src/content/docs/guides/georeferencing.md): placing a model on earth
 - [GeoParquet](docs/src/content/docs/guides/geoparquet.md): what is in the file, and how other tools read it
 - [LightBIM](docs/src/content/docs/guides/lightbim.md): elements as axes and planes

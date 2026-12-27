@@ -30,4 +30,9 @@ pnpm build   # also fails on a broken internal link
 `demo/` is specklestuff's demo page (its `site/`), built by `.github/workflows/pages.yml` from
 specklestuff's main with that repository's lock of bimpolars. It's the same page as specklestuff's
 own Pages, under bimpolars' header (`SITE=bimpolars` picks specklestuff's
-`site/intro/bimpolars.html`). Nothing else of it lives here, and `pnpm build` alone doesn't make it.
+`site/intro/bimpolars.html`).
+
+The home page is the demo: it shows `demo/` in a frame (`.demo` in `bimpolars.css`), where the demo
+leaves out its own header. `pnpm dev` and `pnpm build` don't make `demo/`, so the frame shows a 404
+locally until you copy a build of specklestuff's `site/dist` to `docs/public/demo/` (ignored by
+git) for `pnpm dev`, or to `docs/dist/demo/` after `pnpm build`.

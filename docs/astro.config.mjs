@@ -53,6 +53,7 @@ export default defineConfig({
         {
           label: "Guides",
           items: [
+            "guides/ifc",
             "guides/georeferencing",
             "guides/geoparquet",
             "guides/lightbim",
@@ -61,7 +62,6 @@ export default defineConfig({
           ],
         },
         { label: "Reference", items: ["reference/functions"] },
-        { label: "Demo", link: "/demo/" },
       ],
     }),
   ],

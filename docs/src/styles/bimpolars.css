@@ -64,4 +64,30 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .frame-diagram { overflow-x: auto; }
 .frame-diagram img { min-width: 42rem; }
 
+/* The home page: a short hero, so that the demo is in sight without scrolling */
+.hero { padding-block: 1.5rem 0.5rem; gap: 1rem; }
+.hero .copy { gap: 0.75rem; }
+.hero h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); }
+.hero .tagline { max-width: 44rem; }
+@media (min-width: 60rem) {
+  .hero { grid-template-columns: 1fr; }
+  .hero > .stack { flex-direction: row; align-items: center; justify-content: space-between; }
+  .hero .actions { flex-wrap: nowrap; flex-shrink: 0; }
+}
+
+/* specklestuff's demo page, wider than the text around it */
+.demo {
+  --demo-width: min(100vw - 2rem, 96rem);
+  display: block;
+  width: var(--demo-width);
+  max-width: none;
+  height: clamp(28rem, 100svh - 16rem, 52rem);
+  margin-inline: calc(50% - var(--demo-width) / 2);
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.5rem;
+}
+@media (max-width: 50rem) {
+  .demo { height: 80svh; }
+}
+
 .credits { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }

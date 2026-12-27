@@ -3,19 +3,23 @@ title: BIM data in geospatial DataFrames
 description: bimpolars turns a Building Information Model into a DataFrame, on Polars and GeoPolars.
 template: splash
 hero:
-  tagline: bimpolars reads a Building Information Model into a DataFrame with one row per building element, on Polars and GeoPolars.
-  image:
-    alt: The bimpolars logo, a polar bear on the roof of a house, drawn in columns
-    light: ../../../assets/bimpolars-columns-mark-light.svg
-    dark: ../../../assets/bimpolars-columns-mark-dark.svg
+  tagline: bimpolars reads BIM data from IFC or Speckle, so from practically any BIM software, into Polars and GeoPolars DataFrames.
   actions:
     - text: Getting started
       link: /bimpolars/getting-started/
       icon: right-arrow
-    - text: See the demo
-      link: /bimpolars/demo/
+    - text: The BimDataFrame
+      link: /bimpolars/bim-dataframe/
       variant: minimal
 ---
+
+<iframe class="demo" src="/bimpolars/demo/" title="Demo: click an element of Sixty5 to see its footprint on the map"></iframe>
+<p class="credits">The structural model of <a href="https://github.com/buildingsmart-community/Community-Sample-Test-Files/blob/main/IFC%202.3.0.1%20(IFC%202x3)/SDK%20-%20S1/README.md">Sixty5</a>, a residential tower at Strijp-S in Eindhoven, read and placed with bimpolars. <a href="/bimpolars/demo/">Open the demo full screen</a>.</p>
+
+## The BimDataFrame
+
+A [BimDataFrame](bim-dataframe.md) holds building elements, one per row, with an id and geometry in
+one known coordinate reference system: the BIM CRS.
 
 <div class="frame-diagram dark:sl-hidden">
 
