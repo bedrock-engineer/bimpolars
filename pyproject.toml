@@ -93,3 +93,6 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
+# marimo notebooks: a cell ends in the expression it shows, a cell's constants are upper case
+# and markdown cells hold prose in long lines
+"examples/*" = ["D", "B018", "E501", "N803", "N806", "RUF001"]

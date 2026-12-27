@@ -69,3 +69,5 @@ Read the doc of an area before you change its code or write its tests:
 - [Test data](docs/agents/test-data.md): the bucket, a local mirror when it is unreachable,
   and the known numbers of each model for assertions.
 - [The docs site](docs/agents/docs-site.md): writing a page, building the site, and the demo.
+- [Examples](docs/agents/examples.md): the marimo notebooks in `examples/`, their PEP 723
+  headers and how to run them.
