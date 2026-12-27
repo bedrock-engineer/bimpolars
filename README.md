@@ -29,29 +29,35 @@ neighbors from PDOK's 3D BAG.
 
 ## The BimDataFrame
 
+A `BimDataFrame` holds building elements, one per row, with an id and geometry in one known
+coordinate reference system: the BIM CRS.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bim-dataframe-dark.svg">
-  <img src="docs/assets/bim-dataframe-light.svg" alt="A BimDataFrame is a table with one row per building element. The columns id, class and bbox are obligatory. Others, such as name, properties, footprint and mesh, are optional. bbox, footprint and mesh are geometry columns, which are empty for a row without geometry.">
+  <img src="docs/assets/bim-dataframe-light.svg" alt="A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.">
 </picture>
 
-A `BimDataFrame` has a few obligatory columns and any number of optional ones. A row without
-geometry, such as a storey, has a null `bbox`.
+Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
+decides what belongs together, not the model, so the buildings of a whole site fit in one
+`BimDataFrame` when they share a BIM CRS. All other columns are optional:
 
-| Column | | What it holds |
-|---|---|---|
-| `id` | obligatory | The element's id in the source, such as the IFC GlobalId |
-| `class` | obligatory | What the element is, such as `IfcBeam` or the Revit category `Walls` |
-| `bbox` | obligatory, geometry | The 3D bounding box |
-| `name`, `properties` | optional | The element's name, and its property and quantity sets |
-| `container`, `elevation` | optional | The storey the element belongs to, and the level of a storey |
-| `mesh`, `native_geom` | optional, geometry | The triangles, and the extrusions they came from |
-| `footprint`, `geog` | optional, geometry | The outline in plan, in the model's CRS and in longitude and latitude |
-| `lightbim` | optional, geometry | The element as an axis or a plane, as in a structural analysis model |
+| Column | What it holds |
+|---|---|
+| `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
+| `name`, `properties` | The element's name, and its property and quantity sets |
+| `container`, `elevation` | The `id` of the storey the element is in, and the level of a storey |
+| `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
+| `mesh` | The shape as triangles |
+| `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
+| `lightbim` | The element as a line or a plane, for structural analysis |
+| `bbox` | The box around the element, along the axes of the BIM CRS, to search quickly |
 
-`read_ifc` and `read_speckle` fill the columns from `id` to `native_geom`, and other functions add
-the rest. A model that isn't placed on earth yet has a CRS too: a plain engineering CRS, in the
-model's own length unit. The `BimDataFrame` constructor only checks the geometry columns and their
-CRS so far, not `id` and `class`.
+The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS, in the model's own
+length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
+
+Some of this isn't in the code yet. The `BimDataFrame` constructor checks the geometry and its CRS,
+but not `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
 
