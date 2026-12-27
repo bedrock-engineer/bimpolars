@@ -4,20 +4,20 @@ The georeferencing functions live in `bimpolars.geobim` and on the package itsel
 a reader sits in its own coordinates; georeferencing says where that is on earth:
 
 ```python
-import bimpolars as bpl
+import bimpolars as bim
 
-bdf = bpl.simple_features(bpl.read_ifc("sixty5.ifc"))
+bdf = bim.simple_features(bim.read_ifc("sixty5.ifc"))
 # Sixty5: the site origin at RD New (160071.5, 384156.5), NAP +18.625 m, the site's y-axis
 # 50.36 degrees clockwise from grid north, in the model's own unit (millimetres)
-crs = bpl.georeferenced_bim_crs(
+crs = bim.georeferenced_bim_crs(
     "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bdf, name="Sixty5"
 )
-site = bpl.set_crs(bdf, crs)  # the same geometry, now in a georeferenced BIM CRS
-rd = bpl.to_crs(site, "EPSG:7415")  # meshes, footprints, bbox and levels in RD New + NAP metres
+site = bim.set_crs(bdf, crs)  # the same geometry, now in a georeferenced BIM CRS
+rd = bim.to_crs(site, "EPSG:7415")  # meshes, footprints, bbox and levels in RD New + NAP metres
 rd.write_parquet("sixty5_rd.parquet")  # GeoParquet with EPSG:7415
-geographic = bpl.to_crs(site, "OGC:CRS84h")  # the whole model in lon, lat, ellipsoidal height
+geographic = bim.to_crs(site, "OGC:CRS84h")  # the whole model in lon, lat, ellipsoidal height
 
-site = bpl.with_geog(site)  # + geog: the footprints in OGC:CRS84h, next to the site's own
+site = bim.with_geog(site)  # + geog: the footprints in OGC:CRS84h, next to the site's own
 site.write_parquet("sixty5_geog.parquet")  # GeoParquet with geog as the primary geometry
 geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).to_json()  # GeoJSON
 ```

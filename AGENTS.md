@@ -48,7 +48,7 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
   grids ([geobim.md](docs/agents/geobim.md)). CRSs handed back to the user
   (`bdf.crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
   `engineering_crs` and `CRS84H` stay PROJJSON. The geobim functions and `bimpolars.data` are
-  on the package itself, so `import bimpolars as bpl` is all a notebook needs.
+  on the package itself, so `import bimpolars as bim` is all a notebook needs.
 - The Pages site (`.github/workflows/pages.yml`) is specklestuff's demo page (its `site/`),
   built from specklestuff's main with that repository's lock of bimpolars, so it shows the
   same page as specklestuff's Pages under bimpolars' header (the workflow's `SITE=bimpolars`

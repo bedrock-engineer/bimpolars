@@ -24,7 +24,7 @@ geopandas.read_parquet("sixty5.parquet", columns=["id", "footprint"], bbox=(0, 0
 
 # The geog of models in different BIM CRSs, which do not stack as models, for one web map
 web = pl.concat([bdf.frame.select("id", "class", "geog") for bdf in placed_models])
-bimpolars.geoparquet.write_geoparquet("web.parquet", web)
+bim.geoparquet.write_geoparquet("web.parquet", web)
 ```
 
 ```sql
