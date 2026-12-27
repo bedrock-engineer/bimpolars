@@ -45,7 +45,7 @@ def _():
     from specklewidgets import GeoSpeckleViewer, SpeckleViewer
     from specklewidgets.geo import osm_ground_map, pdok_3d_buildings
 
-    import bimpolars as bpl
+    import bimpolars as bim
     from bimpolars.geometry import geometries
 
     return (
@@ -54,7 +54,7 @@ def _():
         Path,
         SpeckleViewer,
         Transformer,
-        bpl,
+        bim,
         geo,
         geometries,
         get_scale_factor_from_string,
@@ -108,27 +108,27 @@ def _(mo):
 
 
 @app.cell
-def _(bpl, pl):
+def _(bim, pl):
     # The v3 objects of the four versions are in one Parquet file, and each version has its Speckle
     # bundle (the eav.*, envelope.* and geometries tables). fetch and fetch_bundle download them
     # from the bimpolars bucket on first use, or find them in BIMPOLARS_DATA_DIR.
-    speckle_v3_objects = pl.read_parquet(bpl.data.fetch(bpl.data.RVT_SPECKLE_V3_OBJECTS))
+    speckle_v3_objects = pl.read_parquet(bim.data.fetch(bim.data.RVT_SPECKLE_V3_OBJECTS))
     _model_names = dict(speckle_v3_objects.select("version_id", "model_name").unique().iter_rows())
     speckle_versions = {
         _model_names[_version.version_id]: _version
         for _version in (
-            bpl.data.RVT_SPECKLE_ARCH,
-            bpl.data.RVT_SPECKLE_STR,
-            bpl.data.RVT_SPECKLE_MEP,
-            bpl.data.RVT_SPECKLE_IFC,
+            bim.data.RVT_SPECKLE_ARCH,
+            bim.data.RVT_SPECKLE_STR,
+            bim.data.RVT_SPECKLE_MEP,
+            bim.data.RVT_SPECKLE_IFC,
         )
     }
     bundles = {
-        _name: bpl.data.fetch_bundle(_version.bundle)
+        _name: bim.data.fetch_bundle(_version.bundle)
         for _name, _version in speckle_versions.items()
     }
     version_objects = {
-        _name: bpl.version_objects(speckle_v3_objects, _version.version_id)
+        _name: bim.version_objects(speckle_v3_objects, _version.version_id)
         for _name, _version in speckle_versions.items()
     }
     pl.DataFrame(
@@ -241,7 +241,7 @@ def _(mo):
 
     Each model gets a georeferenced BIM CRS of its own that puts its survey point on the
     architecture model's, and `to_crs` moves it into the architecture model's georeferenced BIM
-    CRS. One CRS for all of them is what lets `bpl.concat` stack them: a geopolars column has one
+    CRS. One CRS for all of them is what lets `bim.concat` stack them: a geopolars column has one
     CRS, so a BimDataFrame has one BIM CRS.
     """)
     return
@@ -310,7 +310,7 @@ def _(
     Transformer,
     ams_noord_georef,
     ams_noord_place,
-    bpl,
+    bim,
     bundles,
     gpd,
     ground_slab,
@@ -321,7 +321,7 @@ def _(
 ):
     # The structure model's ground floor slab where the parameters below put it
     _georef = ams_noord_georef.value
-    _bim_crs = bpl.georeferenced_bim_crs(**_georef, unit="millimetre", name="Amsterdam Noord")
+    _bim_crs = bim.georeferenced_bim_crs(**_georef, unit="millimetre", name="Amsterdam Noord")
     _to_compound = Transformer.from_crs(_bim_crs, _georef["compound_crs"], always_xy=True)
     _slab = ground_slab(speckle_bims["rvt-advanced-sample-str"])
     # From the structure model's survey point to the architecture model's, where the georeferenced BIM CRS starts
@@ -356,7 +356,7 @@ def _(
 def _(
     SURVEY_POINT_CORRECTIONS,
     Transformer,
-    bpl,
+    bim,
     bundles,
     get_placed_georef,
     pl,
@@ -370,7 +370,7 @@ def _(
     # Each model in the architecture model's georeferenced BIM CRS: its own CRS puts its survey point on the
     # architecture model's, and to_crs moves its geometry from there
     _georef = get_placed_georef()
-    ams_noord_bim_crs = bpl.georeferenced_bim_crs(
+    ams_noord_bim_crs = bim.georeferenced_bim_crs(
         **_georef, unit="millimetre", name="Amsterdam Noord"
     )
     _site_to_compound = Transformer.from_crs(
@@ -384,14 +384,14 @@ def _(
         _origin = _site_to_compound.transform(
             *(_ref - _own for _ref, _own in zip(_reference, _survey, strict=True))
         )
-        _crs = bpl.georeferenced_bim_crs(
+        _crs = bim.georeferenced_bim_crs(
             _georef["compound_crs"],
             *_origin,
             _georef["rotation"],
             unit=_bim,
             name=_name,
         )
-        ams_noord_models[_name] = bpl.to_crs(bpl.set_crs(_bim, _crs), ams_noord_bim_crs)
+        ams_noord_models[_name] = bim.to_crs(bim.set_crs(_bim, _crs), ams_noord_bim_crs)
         _rows.append(
             {
                 "model_name": _name,
@@ -405,7 +405,7 @@ def _(
     # All models as one BimDataFrame in the georeferenced BIM CRS, with the model each element comes
     # from. Element ids are unique across the models; only the synthetic level ids (level-3) repeat.
     # model_name goes first and the long Revit ids last, so that a table of it reads from the model.
-    ams_noord_bim = bpl.concat(
+    ams_noord_bim = bim.concat(
         [
             _bimdf.with_columns(model_name=pl.lit(_name))
             for _name, _bimdf in ams_noord_models.items()
@@ -681,11 +681,11 @@ def _(Path, ams_noord_arch_str, ams_noord_models, pl, tempfile):
 
 
 @app.cell
-def _(ams_noord_arch_str, bpl, geo, geoparquet_folder, gpd, pl):
+def _(ams_noord_arch_str, bim, geo, geoparquet_folder, gpd, pl):
     # Arch+str back from its GeoParquet, as a BimDataFrame and in geopandas. geopolars measures the
     # footprints in the plane of the BIM CRS (its default measures on the ellipsoid).
     _path = geoparquet_folder / "rvt-advanced-sample-combined-arch-str-bdf.parquet"
-    _back = bpl.read_parquet(_path)
+    _back = bim.read_parquet(_path)
     _footprints = gpd.read_parquet(_path, columns=["id", "class", "footprint"])
     _to_m = _back.crs.axis_info[0].unit_conversion_factor
     {
@@ -710,33 +710,33 @@ def _(mo):
 
 
 @app.cell
-def _(bpl, geo, geometries, pl):
+def _(bim, geo, geometries, pl):
     def version_bimdataframe(objects, bundle):
         """A Speckle version as a BimDataFrame with footprints and LightBIM features.
 
         Args:
-            objects: The version's v3 objects, root first, from bpl.version_objects.
-            bundle: The folder of the version's Speckle bundle, from bpl.data.fetch_bundle.
+            objects: The version's v3 objects, root first, from bim.version_objects.
+            bundle: The folder of the version's Speckle bundle, from bim.data.fetch_bundle.
 
         Returns:
-            The BimDataFrame of bpl.simple_features(..., lightbim=True), in the model's own
+            The BimDataFrame of bim.simple_features(..., lightbim=True), in the model's own
             engineering CRS.
         """
-        bim = bpl.read_speckle(objects, bundle)
+        bimdf = bim.read_speckle(objects, bundle)
         # Speckle's IFC converter leaves category empty, so take the class from the IFC entity
         ifc_type = pl.col("properties").struct.field("object").struct.field("ifcType")
         if (
             "ifcType"
-            in bim.frame.lazy()
+            in bimdf.frame.lazy()
             .select(pl.col("properties").struct.field("object").struct.unnest())
             .collect_schema()
         ):
-            bim = bim.with_columns(
+            bimdf = bimdf.with_columns(
                 pl.coalesce(ifc_type, pl.col("class").cast(pl.String))
                 .cast(pl.Categorical)
                 .alias("class")
             )
-        return bpl.simple_features(bim, lightbim=True)
+        return bim.simple_features(bimdf, lightbim=True)
 
     def ground_slab(bdf) -> dict:
         """A model's ground floor slab: the largest slab on the lowest level, as LightBIM classifies them.

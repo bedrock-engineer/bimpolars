@@ -3,8 +3,8 @@ title: Functions
 description: Every public function of bimpolars.
 ---
 
-Functions without a module in front are on the package itself: `import bimpolars as bpl`, then
-`bpl.read_ifc(...)`.
+Functions without a module in front are on the package itself: `import bimpolars as bim`, then
+`bim.read_ifc(...)`.
 
 ## Reading
 

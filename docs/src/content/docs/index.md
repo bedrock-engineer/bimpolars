@@ -48,7 +48,7 @@ and its elements line up with maps, terrain and soil data, in GeoPandas and any 
 reads GeoParquet.
 
 ```python
-rd = bpl.to_crs(bimdf, "EPSG:7415")  # the Dutch map grid, with heights in NAP
+rd = bim.to_crs(bimdf, "EPSG:7415")  # the Dutch map grid, with heights in NAP
 ```
 
 :::caution[bimpolars is a prototype]

@@ -12,12 +12,12 @@ come from a local copy of a Speckle download (`version_objects`), or from the ve
 
 ```python
 import polars as pl
-import bimpolars
+import bimpolars as bim
 from bimpolars import data
 
 arch = data.RVT_SPECKLE_ARCH  # the Revit Advanced Sample, architecture
-objects = bimpolars.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.version_id)
-bdf = bimpolars.read_speckle(objects, data.fetch_bundle(arch.bundle))
+objects = bim.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.version_id)
+bdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
 bdf.filter(pl.col("class") == "Walls").select(
     "id",
     "name",
@@ -31,7 +31,7 @@ bdf.filter(pl.col("class") == "Walls").select(
 from bimpolars.bundle import bundle_objects  # the [speckle] extra
 
 bundle = f"{data.DATA_URL}{arch.bundle}"  # the bundle's folder, or its URL in the bucket
-same = bimpolars.read_speckle(bundle_objects(bundle), bundle)
+same = bim.read_speckle(bundle_objects(bundle), bundle)
 same.equals(bdf)  # True: the bucket's objects were built the same way
 ```
 

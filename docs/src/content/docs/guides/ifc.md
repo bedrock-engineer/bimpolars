@@ -15,9 +15,9 @@ uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
 Pass the path of the file:
 
 ```py
-import bimpolars as bpl
+import bimpolars as bim
 
-bimdf = bpl.read_ifc("your-model.ifc")
+bimdf = bim.read_ifc("your-model.ifc")
 ```
 
 You get the columns `id`, `name`, `class`, `properties`, `container`, `elevation`, `native_geom`,
@@ -34,11 +34,11 @@ The rest of this guide uses the structural model of Sixty5, a residential tower 
 the building on the [home page](../index.md).
 
 ```python
-import bimpolars as bpl
+import bimpolars as bim
 import polars as pl
 
 # The structural model of Sixty5 as IFC (7 MB), downloaded on first use
-bimdf = bpl.read_ifc(bpl.data.fetch(bpl.data.SIXTY5_STRUCTURAL))
+bimdf = bim.read_ifc(bim.data.fetch(bim.data.SIXTY5_STRUCTURAL))
 bimdf["class"].value_counts(sort=True)
 ```
 
@@ -146,7 +146,7 @@ The model has its own origin, so bimpolars doesn't know where it is yet. Moving 
 grid fails:
 
 ```python
-bpl.to_crs(bimdf, "EPSG:7415")
+bim.to_crs(bimdf, "EPSG:7415")
 ```
 
 ```text
@@ -159,10 +159,10 @@ The *BIM CRS* is the coordinate reference system the model is drawn in. Say wher
 the Dutch grid, how high it is above NAP in meters, and how it's rotated in degrees:
 
 ```python
-crs = bpl.georeferenced_bim_crs(
+crs = bim.georeferenced_bim_crs(
     "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bimdf, name="Sixty5"
 )
-bimdf = bpl.set_crs(bimdf, crs)
+bimdf = bim.set_crs(bimdf, crs)
 ```
 
 `set_crs` doesn't move anything. It only declares where the model already is.
@@ -175,7 +175,7 @@ and latitude. Leave the openings out first, because they are holes and not eleme
 
 ```python
 elements = bimdf.filter(pl.col("class") != "IfcOpeningElement")
-bpl.with_geog(bpl.simple_features(elements)).write_parquet("sixty5.parquet")
+bim.with_geog(bim.simple_features(elements)).write_parquet("sixty5.parquet")
 ```
 
 The file is [GeoParquet](geoparquet.md), so the outlines go straight onto a map in any tool that

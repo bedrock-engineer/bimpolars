@@ -10,7 +10,7 @@ description: Write the meshes as glTF for CesiumJS, three.js and Blender.
 from pathlib import Path
 
 structure = bdf.filter(pl.col("class").is_in(["IfcColumn", "IfcBeam"]))
-Path("structure.glb").write_bytes(bimpolars.element_meshes_glb(structure))
+Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
 ```
 
 - One primitive and one material per style: the faces of every mesh are grouped by the

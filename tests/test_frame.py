@@ -9,7 +9,7 @@ import pyproj
 import pytest
 import shapely
 
-import bimpolars as bpl
+import bimpolars as bim
 from bimpolars import BBOX_DTYPE, MESH_DTYPE, BimDataFrame, engineering_crs, read_parquet
 from bimpolars.frame import CRS_COLUMN, METADATA_KEY, MODEL_COLUMNS, crs_text
 from bimpolars.geometry import as_wkb, crs_label, from_geometries
@@ -89,7 +89,7 @@ def test_crs_is_copied(small: BimDataFrame) -> None:
 
 
 def test_geometry_in_two_crss_is_refused(small: BimDataFrame) -> None:
-    rd = bpl.set_crs(small, "EPSG:7415")
+    rd = bim.set_crs(small, "EPSG:7415")
     square = shapely.force_3d(shapely.box(0, 0, 1, 1), 0)
     footprint = from_geometries("footprint", [None, square], crs_text(rd.projjson))
     with pytest.raises(ValueError, match="different CRSs: 'Small model', 'Amersfoort"):
@@ -139,17 +139,17 @@ def test_results_whose_geometry_is_no_geometry_come_back_as_polars(small: BimDat
 
 def test_the_same_crs_written_two_ways_is_one_crs(small: BimDataFrame) -> None:
     assert BimDataFrame(small.frame, small.crs).equals(small)  # PROJJSON through pyproj
-    rd = bpl.set_crs(small, "EPSG:7415")
+    rd = bim.set_crs(small, "EPSG:7415")
     sorted_keys = json.loads(json.dumps(rd.projjson, sort_keys=True))
-    other_text = bpl.set_crs(small, sorted_keys)
+    other_text = bim.set_crs(small, sorted_keys)
     assert crs_label(other_text.frame.schema["bbox"]) != crs_label(rd.frame.schema["bbox"])
-    both = bpl.concat([rd, other_text])
+    both = bim.concat([rd, other_text])
     assert both.frame.schema == rd.frame.schema  # relabelled with the first model's text
     assert both.crs == rd.crs
     # Engineering CRSs that differ only by name are two CRSs, which pyproj's == does not tell
-    other = bpl.set_crs(small, engineering_crs("Other model", unit="millimetre"))
+    other = bim.set_crs(small, engineering_crs("Other model", unit="millimetre"))
     with pytest.raises(ValueError, match="'Small model', 'Other model'"):
-        bpl.concat([small, other])
+        bim.concat([small, other])
 
 
 def test_text_that_is_no_crs_is_refused(small: BimDataFrame) -> None:
@@ -161,12 +161,12 @@ def test_text_that_is_no_crs_is_refused(small: BimDataFrame) -> None:
 
 
 def test_bimpolars_functions_take_the_frames_polars_hands_out(small: BimDataFrame) -> None:
-    declared = small.pipe(bpl.set_crs, "EPSG:7415")
+    declared = small.pipe(bim.set_crs, "EPSG:7415")
     assert isinstance(declared, BimDataFrame)
     assert declared.crs == pyproj.CRS("EPSG:7415")
-    assert bpl.concat([declared.frame, declared.frame]).crs == declared.crs
+    assert bim.concat([declared.frame, declared.frame]).crs == declared.crs
     with pytest.raises(ValueError, match="none of them"):
-        bpl.to_crs(small.frame.drop("bbox"), "EPSG:7415")
+        bim.to_crs(small.frame.drop("bbox"), "EPSG:7415")
 
 
 def test_a_bim_crs_column_of_layout_2_becomes_the_label(small: BimDataFrame, tmp_path) -> None:
@@ -225,29 +225,29 @@ def test_narwhals_and_marimo_tables_read_the_frame(small: BimDataFrame) -> None:
 
 
 def test_concat_stacks_models_in_one_crs(small: BimDataFrame) -> None:
-    both = bpl.concat([small, small])
+    both = bim.concat([small, small])
     assert both.crs == small.crs
     assert len(both) == 4
     with_extra = small.with_columns(extra=pl.lit(1))
-    assert bpl.concat([small, with_extra], how="diagonal")["extra"].to_list() == [
+    assert bim.concat([small, with_extra], how="diagonal")["extra"].to_list() == [
         None,
         None,
         1,
         1,
     ]
-    assert bpl.concat([small, small.frame]).equals(both)  # a polars frame with its labels too
+    assert bim.concat([small, small.frame]).equals(both)  # a polars frame with its labels too
     with pytest.raises(ValueError, match=r"one BIM CRS.*'Small model', 'Amersfoort"):
-        bpl.concat([small, bpl.set_crs(small, "EPSG:7415")])
+        bim.concat([small, bim.set_crs(small, "EPSG:7415")])
     with pytest.raises(TypeError, match="BimDataFrame"):
-        bpl.concat([small, "small"])  # type: ignore[list-item]
+        bim.concat([small, "small"])  # type: ignore[list-item]
     with pytest.raises(ValueError, match="at least one"):
-        bpl.concat([])
+        bim.concat([])
 
 
 def test_equals(small: BimDataFrame) -> None:
     assert small.equals(BimDataFrame(small.frame))
     assert not small.equals(small.head(1))
-    assert not small.equals(bpl.set_crs(small, engineering_crs("Other")))
+    assert not small.equals(bim.set_crs(small, engineering_crs("Other")))
     assert not small.equals(small.frame)
 
 
@@ -256,7 +256,7 @@ def test_with_frame_labels_a_frame_without_a_crs_with_this_one(small: BimDataFra
     assert len(slabs) == 1
     assert slabs.projjson == small.projjson
     assert small.with_frame(as_wkb(small.frame)).equals(small)
-    other = bpl.set_crs(small, "EPSG:7415")
+    other = bim.set_crs(small, "EPSG:7415")
     assert small.with_frame(other.frame).crs == other.crs  # the frame's own label wins
 
 

@@ -7,7 +7,7 @@ description: Building elements as lines and planes, for structural analysis.
 does, next to its footprint:
 
 ```python
-bdf = bimpolars.simple_features(bimpolars.read_ifc("sixty5.ifc"), lightbim=True)
+bdf = bim.simple_features(bim.read_ifc("sixty5.ifc"), lightbim=True)
 bdf.select(
     "name",
     pl.col("lightbim_kind").struct.unnest(),  # member, role, load_bearing

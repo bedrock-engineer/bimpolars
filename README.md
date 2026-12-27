@@ -64,11 +64,11 @@ coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't s
 What is the net volume of the slabs, walls and beams in the structure of Sixty5?
 
 ```python
-import bimpolars as bpl
+import bimpolars as bim
 import polars as pl
 
 # The structural model of Sixty5 as IFC (7 MB), downloaded on first use
-bimdf = bpl.read_ifc(bpl.data.fetch(bpl.data.SIXTY5_STRUCTURAL))
+bimdf = bim.read_ifc(bim.data.fetch(bim.data.SIXTY5_STRUCTURAL))
 
 volume = pl.col("properties").struct.field("BaseQuantities").struct.field("NetVolume")
 print(
@@ -102,10 +102,10 @@ own origin and is drawn in millimeters. `georeferenced_bim_crs` says where that 
 and `to_crs` moves the model to EPSG:7415, the Dutch map grid with NAP heights.
 
 ```python
-crs = bpl.georeferenced_bim_crs(
+crs = bim.georeferenced_bim_crs(
     "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bimdf, name="Sixty5"
 )
-rd = bpl.to_crs(bpl.set_crs(bimdf, crs), "EPSG:7415")
+rd = bim.to_crs(bim.set_crs(bimdf, crs), "EPSG:7415")
 
 piles = rd.filter(pl.col("class") == "IfcPile")
 tip = pl.col("bbox").ext.storage().struct.field("zmin").round(2)
@@ -128,7 +128,7 @@ Those numbers can go next to a cone penetration test. The footprints can go on a
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
-bpl.simple_features(elements).write_parquet("sixty5.parquet")
+bim.simple_features(elements).write_parquet("sixty5.parquet")
 
 import geopandas
 

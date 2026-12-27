@@ -67,7 +67,7 @@ Since the CRS travels with the columns, Polars works on the BimDataFrame itself:
 is the Series, `"id" in bimdf` and `for column in bimdf` go over the columns, and
 `pl.DataFrame(bimdf)`, pyarrow and DuckDB read it through the Arrow stream, CRS included. A frame
 without rows keeps its CRS. The bimpolars functions also take the plain Polars frames that
-`bimdf.pipe(...)` and a `group_by` loop hand out. `bimpolars.concat(bimdfs)` stacks models in one
+`bimdf.pipe(...)` and a `group_by` loop hand out. `bim.concat(bimdfs)` stacks models in one
 BIM CRS and refuses models in different ones: move them into one with `to_crs`, or stack only
 their `geog`. A notebook shows the CRS by its name and the geometry columns as WKT, display
 only; `mo.ui.table(bimdf)` works too.
@@ -75,7 +75,7 @@ only; `mo.ui.table(bimdf)` works too.
 The GeoPolars functions work on the columns (`geopolars.to_wkt("footprint")`,
 `geopolars.is_valid_ogc(...)`). Two caveats for a model: measure with
 `distance_method="planar"` (the default measures on the ellipsoid, and refuses an engineering
-CRS), and move a model with `bimpolars.to_crs`, not `geopolars.to_crs`, whose bundled PROJ
+CRS), and move a model with `bim.to_crs`, not `geopolars.to_crs`, whose bundled PROJ
 cannot read the grid files of transformations such as RDNAPTRANS2018
 (see [Georeferencing](guides/georeferencing.md)). Polars' `struct` methods refuse a `BoxXYZ`: read
 `bbox` through `pl.col("bbox").ext.storage().struct.field("xmin")`.

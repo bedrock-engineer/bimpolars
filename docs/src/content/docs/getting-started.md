@@ -36,7 +36,7 @@ A BimDataFrame starts as a Polars DataFrame with one row per element. The ids ar
 original. The wall, the windows and the room are all boxes, so a `bbox` column is enough geometry:
 
 ```python
-import bimpolars as bpl
+import bimpolars as bim
 import polars as pl
 
 
@@ -77,7 +77,7 @@ elements = pl.DataFrame(
             box(4.947, 0, 1, 0.9, 0.05, 1.2),
         ],
     },
-    schema_overrides={"bbox": bpl.BBOX_DTYPE},
+    schema_overrides={"bbox": bim.BBOX_DTYPE},
 )
 ```
 
@@ -88,7 +88,7 @@ The storey has no geometry. It's still a row, because the wall and the room are 
 Numbers aren't geometry until you know what they're measured in and from where:
 
 ```python
-bpl.BimDataFrame(elements)
+bim.BimDataFrame(elements)
 ```
 
 ```text
@@ -99,8 +99,8 @@ BimDataFrame(frame, crs)
 This model has its own origin and is in meters. That's an *engineering CRS*:
 
 ```python
-crs = bpl.engineering_crs("Hello Wall", unit="metre")
-bimdf = bpl.BimDataFrame(elements, crs)
+crs = bim.engineering_crs("Hello Wall", unit="metre")
+bimdf = bim.BimDataFrame(elements, crs)
 bimdf.select("name", "class", "bbox")
 ```
 
@@ -208,7 +208,7 @@ Say the wall stands on Dam Square in Amsterdam. Give the position of its origin 
 grid, its height above NAP in meters, and its rotation in degrees:
 
 ```python
-crs = bpl.georeferenced_bim_crs(
+crs = bim.georeferenced_bim_crs(
     "EPSG:7415",
     121400,  # easting
     487370,  # northing
@@ -217,8 +217,8 @@ crs = bpl.georeferenced_bim_crs(
     unit=bimdf,
     name="Hello Wall",
 )
-bimdf = bpl.set_crs(bimdf, crs)
-bpl.to_crs(bimdf, "EPSG:7415").select("name", "bbox")
+bimdf = bim.set_crs(bimdf, crs)
+bim.to_crs(bimdf, "EPSG:7415").select("name", "bbox")
 ```
 
 ```text
@@ -244,7 +244,7 @@ to the map grid. [Georeferencing](guides/georeferencing.md) explains both.
 
 ```python
 bimdf.write_parquet("hello-wall.parquet")
-bpl.read_parquet("hello-wall.parquet").crs.name
+bim.read_parquet("hello-wall.parquet").crs.name
 ```
 
 ```text
