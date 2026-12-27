@@ -1,0 +1,9 @@
+
+import __ASTRO_IMAGE_IMPORT_0 from "../../../assets/bim-dataframe-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fbim-dataframe.md";
+import __ASTRO_IMAGE_IMPORT_1 from "../../../assets/bim-dataframe-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Findex.md";
+import __ASTRO_IMAGE_IMPORT_2 from "../../../assets/bim-dataframe-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fbim-dataframe.md";
+import __ASTRO_IMAGE_IMPORT_3 from "../../../assets/bim-dataframe-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Findex.md";
+import __ASTRO_IMAGE_IMPORT_4 from "../../../assets/hello-wall-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fgetting-started.md";
+import __ASTRO_IMAGE_IMPORT_5 from "../../../assets/hello-wall-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fgetting-started.md";
+export default new Map([["../../../assets/bim-dataframe-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fbim-dataframe.md", __ASTRO_IMAGE_IMPORT_0], ["../../../assets/bim-dataframe-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Findex.md", __ASTRO_IMAGE_IMPORT_1], ["../../../assets/bim-dataframe-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fbim-dataframe.md", __ASTRO_IMAGE_IMPORT_2], ["../../../assets/bim-dataframe-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Findex.md", __ASTRO_IMAGE_IMPORT_3], ["../../../assets/hello-wall-dark.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fgetting-started.md", __ASTRO_IMAGE_IMPORT_4], ["../../../assets/hello-wall-light.svg?astroContentImageFlag=&importer=src%2Fcontent%2Fdocs%2Fgetting-started.md", __ASTRO_IMAGE_IMPORT_5]]);
+		
