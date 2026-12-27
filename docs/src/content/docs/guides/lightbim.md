@@ -1,4 +1,7 @@
-# LightBIM
+---
+title: LightBIM
+description: Building elements as lines and planes, for structural analysis.
+---
 
 `simple_features(bdf, lightbim=True)` reduces every element the way a structural analysis model
 does, next to its footprint:

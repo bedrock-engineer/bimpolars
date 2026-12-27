@@ -5,9 +5,9 @@ and its geometry columns are geopolars (GeoArrow) dtypes whose metadata names th
 PROJJSON text, also when that is a plain engineering CRS. It is handed out as a `pyproj.CRS`
 (`bdf.crs`) and as PROJJSON (`bdf.projjson`). Readers
 (`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`, `bimpolars.gltf`
-and GeoParquet take it further. The README explains the concept; `docs/guide/` holds the
-reference. [functions.md](docs/guide/functions.md) lists the public functions: keep that list
-current when you add one.
+and GeoParquet take it further. The README explains the concept; `docs/` is the docs
+site. [functions.md](docs/src/content/docs/reference/functions.md) lists the public functions:
+keep that list current when you add one.
 
 ## Checks
 
@@ -49,11 +49,8 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
   (`bdf.crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
   `engineering_crs` and `CRS84H` stay PROJJSON. The geobim functions and `bimpolars.data` are
   on the package itself, so `import bimpolars as bpl` is all a notebook needs.
-- The Pages site (`.github/workflows/pages.yml`) is specklestuff's demo page (its `site/`),
-  built from specklestuff's main with that repository's lock of bimpolars, so it shows the
-  same page as specklestuff's Pages under bimpolars' header (the workflow's `SITE=bimpolars`
-  picks specklestuff's `site/intro/bimpolars.html`); nothing else of it lives here. A page of bimpolars' own, or one built from this repository's
-  main, needs that workflow to change.
+- The Pages site (`.github/workflows/pages.yml`) is the docs site (`docs/`) with specklestuff's
+  demo page under `demo/`: read [docs-site.md](docs/agents/docs-site.md) before you change either.
 
 ## Docs
 
@@ -71,3 +68,4 @@ Read the doc of an area before you change its code or write its tests:
 - [glTF](docs/agents/gltf.md): the binary glTF writers.
 - [Test data](docs/agents/test-data.md): the bucket, a local mirror when it is unreachable,
   and the known numbers of each model for assertions.
+- [The docs site](docs/agents/docs-site.md): writing a page, building the site, and the demo.

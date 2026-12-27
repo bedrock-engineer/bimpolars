@@ -1,4 +1,7 @@
-# GeoParquet
+---
+title: GeoParquet
+description: What bimpolars writes to GeoParquet, and how GeoPandas and DuckDB read it.
+---
 
 `write_parquet` on a frame with a `geog`, `footprint` or `lightbim` column writes
 [GeoParquet 1.1](https://geoparquet.org): those columns go to disk as ISO WKB, which every

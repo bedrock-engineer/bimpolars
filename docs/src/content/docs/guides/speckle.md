@@ -1,4 +1,7 @@
-# Speckle
+---
+title: Speckle
+description: Read a Speckle version into a BimDataFrame.
+---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
 version's v3 objects: the JSON graph of a root collection, `DataObject`s with their
