@@ -194,11 +194,11 @@ cannot read the grid files of transformations such as RDNAPTRANS2018
 - `version_objects(source, version)`: the v3 objects of one version, root first, from a local
   copy: a Parquet file with `version_id`, `object_id`, `is_root` and `content` columns, or a
   SQLite database with `versions(version_id, v3_root_id)` and `objects(hash, content)`.
-- `bimpolars.bundle.bundle_objects(bundle)`: the v3 objects of a bundle-only version, built
+- `bimpolars.speckle.bundle_objects(bundle)`: the v3 objects of a bundle-only version, built
   from its bundle (a folder of `<name>.<table>.parquet` files, or the bundle's URL in the
   bimpolars bucket) with specklepy, the `[speckle]` extra; the placed elements keep the
   geometry they carry themselves and definition geometry keeps its materials.
-  `bimpolars.bundle.bundle_model(bundle)` opens such a bundle as a specklepy `Model`. See
+  `bimpolars.speckle.bundle_model(bundle)` opens such a bundle as a specklepy `Model`. See
   [Speckle](#speckle).
 - `bimpolars.data.fetch(key, *, download=True)`: the path of a test or example model, downloaded
   from `http://r2.eu.bedrock.engineer/bimpolars/` on first use into `bimpolars.data.data_dir()`:
@@ -212,7 +212,7 @@ cannot read the grid files of transformations such as RDNAPTRANS2018
   a key that would leave the data folder (absolute, a drive or `..`), raises `ValueError`.
 - `bimpolars.speckle.bundle_folder(bundle)`: the local folder of a bundle given as a folder or
   as its URL in the bucket (fetched with `fetch_bundle`), as `read_speckle` and
-  `bimpolars.bundle` take it.
+  `bundle_objects` take it.
 
 ## Georeferencing
 
@@ -421,7 +421,7 @@ version's v3 objects: the JSON graph of a root collection, `DataObject`s with th
 `displayValue` meshes, and instances (`InstanceProxy`, `InstanceDefinitionProxy`). The objects
 come from a local copy of a Speckle download (`version_objects`), or from the version's
 *bundle*, the Parquet tables Speckle 4 publishes instead, built into objects with specklepy by
-`bimpolars.bundle.bundle_objects` (the `[speckle]` extra).
+`bimpolars.speckle.bundle_objects` (the `[speckle]` extra).
 
 ```python
 import polars as pl
@@ -441,7 +441,7 @@ bdf.filter(pl.col("class") == "Walls").select(
     .struct.field("Volume"),
 )
 
-from bimpolars.bundle import bundle_objects  # the [speckle] extra
+from bimpolars.speckle import bundle_objects  # the [speckle] extra
 
 bundle = f"{data.DATA_URL}{arch.bundle}"  # the bundle's folder, or its URL in the bucket
 same = bimpolars.read_speckle(bundle_objects(bundle), bundle)

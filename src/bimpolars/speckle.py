@@ -1,4 +1,4 @@
-"""Reads a Speckle version into a BimDataFrame from its v3 objects, without specklepy.
+"""Reads a Speckle version into a BimDataFrame, from its v3 objects or its bundle.
 
 A Speckle version is a graph of JSON objects: a root ``Collection`` whose ``__closure`` lists
 every object underneath it, DataObjects with a ``displayValue`` of Meshes, long
@@ -8,9 +8,12 @@ come from a Speckle server, or from a bundle (the Parquet tables a Revit or IFC 
 converted to) built into v3 objects with specklepy. ``version_objects`` reads one
 version's objects from a local copy; ``read_speckle`` turns them into a
 ``BimDataFrame``, expanding the instances, and reads the Revit categories,
-parameters and levels from the version's bundle when one is given. Nothing here needs
-specklepy; ``bimpolars.bundle`` (the ``[speckle]`` extra) does, to build the objects this
-module reads from a bundle on disk.
+parameters and levels from the version's bundle when one is given.
+
+``bundle_objects`` builds a version's objects from its bundle, and ``bundle_model`` opens the
+bundle as a specklepy ``Model``. Only these two need specklepy, the extra
+``bimpolars[speckle]``: ``bimpolars._bundle`` is imported when one of them is first looked up,
+so the rest of the module works without it.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ import re
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
@@ -31,6 +34,9 @@ from bimpolars.data import fetch_bundle
 from bimpolars.frame import BimDataFrame
 from bimpolars.mesh import UNSTYLED, Mesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import properties_series
+
+if TYPE_CHECKING:
+    from bimpolars._bundle import bundle_model, bundle_objects
 
 type SpeckleObject = dict[str, Any]
 """One v3 object as parsed JSON."""
@@ -241,7 +247,7 @@ def read_speckle(
       that does wins when several do, which paints a layered wall, floor or ceiling (one proxy
       per layer, all targeting the element) in its first layer's material. A definition's mesh
       without one (specklepy's plain ``Model.to_base()`` gives none, unlike
-      ``bimpolars.bundle.bundle_objects``) gets, with a bundle, the material the envelope
+      ``bundle_objects``) gets, with a bundle, the material the envelope
       attaches to the bundle geometry it came from (``def-geo-<geometry index>``). A mesh
       without either takes the material of the nearest collection above its element that a
       proxy targets: Rhino lists a layer's material under the layer's applicationId and
@@ -256,7 +262,7 @@ def read_speckle(
 
     Args:
         objects (Sequence[Mapping[str, Any]]): The version's objects, root first, as
-            ``version_objects`` or ``bimpolars.bundle.bundle_objects`` gives them.
+            ``version_objects`` or ``bundle_objects`` gives them.
         bundle (Bundle | None): The version's Speckle bundle: a folder of ``<name>.<table>.parquet``
             files, the URL of its key prefix in the bimpolars bucket (``bundle_folder``), or the
             tables by name. Optional; without it the rows get what the objects carry.
@@ -1038,6 +1044,17 @@ __all__ = [
     "Bundle",
     "SpeckleObject",
     "bundle_folder",
+    "bundle_model",
+    "bundle_objects",
     "read_speckle",
     "version_objects",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Imports ``bimpolars._bundle``, and so specklepy, when a bundle function is first used."""
+    if name in ("bundle_model", "bundle_objects"):
+        from bimpolars import _bundle
+
+        return getattr(_bundle, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

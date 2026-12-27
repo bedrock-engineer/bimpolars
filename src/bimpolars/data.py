@@ -214,7 +214,7 @@ def fetch_bundle(prefix: str, *, download: bool = True) -> Path:
 
     Returns:
         Path: The folder holding the tables, for ``bimpolars.read_speckle`` and
-        ``bimpolars.bundle.bundle_objects``.
+        ``bimpolars.speckle.bundle_objects``.
 
     Raises:
         ValueError: If ``prefix`` is a URL outside the bucket.

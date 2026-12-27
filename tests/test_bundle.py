@@ -21,14 +21,12 @@ from specklepy.objects.data_objects import DataObject
 from specklepy.objects.models.collections.collection import Collection
 
 from bimpolars import data, read_speckle, version_objects
-from bimpolars.bundle import (
+from bimpolars._bundle import (
     DEFINITION_GEOMETRY_PREFIX,
     FIRST_PLACEMENT_SUFFIX,
     _keep_element_geometry,
-    bundle_model,
-    bundle_objects,
 )
-from bimpolars.speckle import LEVEL_CLASS
+from bimpolars.speckle import LEVEL_CLASS, bundle_model, bundle_objects
 from tests.speckle_helpers import (
     INSTANCE_TYPE,
     material_targets,
