@@ -4,11 +4,10 @@
 #     "bimpolars[speckle]",
 #     "folium==0.20.0",
 #     "geopandas==1.2.0",
-#     "geopolars",
 #     "mapclassify==2.11.0",
 #     "marimo",
 #     "matplotlib==3.11.2",
-#     "polars",
+#     "polars[geo]",
 #     "pyarrow",
 #     "pyproj==3.8.0",
 #     "shapely==2.2.0",
@@ -34,9 +33,9 @@ def _():
     from pathlib import Path
 
     import geopandas as gpd
-    import geopolars as geo
     import marimo as mo
     import polars as pl
+    import polars.geo as geo
     import pyproj
     import shapely
     import shapely.affinity
