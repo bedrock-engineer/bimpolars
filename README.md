@@ -62,11 +62,11 @@ import bimpolars as bpl
 import polars as pl
 
 # The structural model of Sixty5 as IFC (7 MB), downloaded on first use
-bdf = bpl.read_ifc(bpl.data.fetch(bpl.data.SIXTY5_STRUCTURAL))
+bimdf = bpl.read_ifc(bpl.data.fetch(bpl.data.SIXTY5_STRUCTURAL))
 
 volume = pl.col("properties").struct.field("BaseQuantities").struct.field("NetVolume")
 print(
-    bdf.filter(volume.is_not_null())
+    bimdf.filter(volume.is_not_null())
     .group_by("class")
     .agg(pl.len().alias("elements"), volume.sum().round(1).alias("m3"))
     .sort("m3", descending=True)
@@ -97,9 +97,9 @@ and `to_crs` moves the model to EPSG:7415, the Dutch map grid with NAP heights.
 
 ```python
 crs = bpl.georeferenced_bim_crs(
-    "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bdf, name="Sixty5"
+    "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bimdf, name="Sixty5"
 )
-rd = bpl.to_crs(bpl.set_crs(bdf, crs), "EPSG:7415")
+rd = bpl.to_crs(bpl.set_crs(bimdf, crs), "EPSG:7415")
 
 piles = rd.filter(pl.col("class") == "IfcPile")
 tip = pl.col("bbox").ext.storage().struct.field("zmin").round(2)
@@ -126,8 +126,8 @@ bpl.simple_features(elements).write_parquet("sixty5.parquet")
 
 import geopandas
 
-gdf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footprint"])
-gdf.crs.name  # 'Amersfoort / RD New + NAP height'
+geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footprint"])
+geodf.crs.name  # 'Amersfoort / RD New + NAP height'
 ```
 
 ## Install
