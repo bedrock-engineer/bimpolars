@@ -3,17 +3,35 @@ title: Read an IFC file
 description: Read a real building into a DataFrame, count its columns per storey, and place it on earth.
 ---
 
-In this guide you read the structural model of Sixty5, a residential tower in Eindhoven, into a
-BimDataFrame. It's the building on the [home page](../index.md). You count its columns per storey
-and place it on earth.
-
-Reading IFC takes ifcopenshell, which comes with the extra `[ifc]`:
+`read_ifc` reads an IFC file into a [BimDataFrame](../bim-dataframe.md), with a row for every
+element. It needs ifcopenshell, which comes with the extra `[ifc]`:
 
 ```sh
 uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
 ```
 
-## Read the file
+## Load your own file
+
+Pass the path of the file:
+
+```py
+import bimpolars as bpl
+
+bimdf = bpl.read_ifc("your-model.ifc")
+```
+
+You get the columns `id`, `name`, `class`, `properties`, `container`, `elevation`, `native_geom`,
+`mesh` and `bbox`. The geometry stays in the coordinates and the length unit of the file.
+
+:::caution[It doesn't read where the model is]
+IFC can say where a model is on earth, in an `IfcMapConversion`. `read_ifc` ignores that for now, so
+you [place the model yourself](#place-it-on-earth).
+:::
+
+## Load the example file
+
+The rest of this guide uses the structural model of Sixty5, a residential tower in Eindhoven. It's
+the building on the [home page](../index.md).
 
 ```python
 import bimpolars as bpl
@@ -45,7 +63,7 @@ shape: (13, 2)
 └─────────────────────────┴───────┘
 ```
 
-`bimdf` is a [BimDataFrame](../bim-dataframe.md) with 2687 rows. Not every row is something you can
+`bimdf` has 2687 rows. Not every row is something you can
 touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys have no shape at all.
 
 ## Count the columns per storey
@@ -85,6 +103,42 @@ shape: (6, 3)
 ```
 
 The levels are in millimeters, because this model is. bimpolars keeps the length unit of the source.
+
+## Read the properties
+
+`properties` holds the property and quantity sets, each as a Struct. Which sets there are depends on
+the software that wrote the file. This one has the type of a beam in `Reference`, and its volume in
+cubic meters in `NetVolume`:
+
+```python
+properties = pl.col("properties").struct
+(
+    bimdf.filter(pl.col("class") == "IfcBeam")
+    .select(
+        reference=properties.field("Pset_BeamCommon").struct.field("Reference"),
+        volume=properties.field("BaseQuantities").struct.field("NetVolume"),
+    )
+    .group_by("reference")
+    .agg(beams=pl.len(), volume=pl.col("volume").sum().round(1))
+    .sort("volume", descending=True)
+    .head(5)
+)
+```
+
+```text
+shape: (5, 3)
+┌─────────────────────────────────┬───────┬────────┐
+│ reference                       ┆ beams ┆ volume │
+│ ---                             ┆ ---   ┆ ---    │
+│ str                             ┆ u32   ┆ f64    │
+╞═════════════════════════════════╪═══════╪════════╡
+│ balk vierkant_gen_250x710 (C25… ┆ 8     ┆ 7.6    │
+│ balk vierkant_gen_500x1200 (C3… ┆ 2     ┆ 6.3    │
+│ balk vierkant_gen_500x800 (C35… ┆ 1     ┆ 5.9    │
+│ balk HE_gen_HEA400              ┆ 6     ┆ 2.1    │
+│ balk eenzijdige sponning_gen_5… ┆ 1     ┆ 1.0    │
+└─────────────────────────────────┴───────┴────────┘
+```
 
 ## Place it on earth
 

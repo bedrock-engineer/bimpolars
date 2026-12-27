@@ -18,7 +18,8 @@ pnpm build   # also fails on a broken internal link
   sidebar in `astro.config.mjs`.
 - Open with what the thing is, then a short example that runs, with the output it prints. Run the
   example before you commit it, and `uv run ruff format`, which formats the Python on the pages too.
-  A page shows about 76 characters of code per line. When a rule matters, show the error you get for breaking it.
+  A page shows about 76 characters of code per line. When a rule matters, show the error you get
+  for breaking it.
 - Say "you", be blunt about what doesn't work yet, and leave out hype. Write bimpolars in lowercase,
   Polars and GeoPolars with a capital.
 - The home page says that bimpolars isn't affiliated with Polars and credits Polars for the bear.
