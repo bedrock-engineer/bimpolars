@@ -42,8 +42,12 @@ import polars as pl
 
 def box(x, y, z, length, width, height):
     return {
-        "xmin": x, "ymin": y, "zmin": z,
-        "xmax": x + length, "ymax": y + width, "zmax": z + height,
+        "xmin": x,
+        "ymin": y,
+        "zmin": z,
+        "xmax": x + length,
+        "ymax": y + width,
+        "zmax": z + height,
     }
 
 
@@ -57,7 +61,11 @@ elements = pl.DataFrame(
     {
         "id": [STOREY, SPACE, WALL, WINDOW, WINDOW_001],
         "class": [
-            "IfcBuildingStorey", "IfcSpace", "IfcWall", "IfcWindow", "IfcWindow",
+            "IfcBuildingStorey",
+            "IfcSpace",
+            "IfcWall",
+            "IfcWindow",
+            "IfcWindow",
         ],
         "name": ["My Storey", "My Space", "Wall", "Window", "Window_001"],
         "parent_id": [None, STOREY, STOREY, WALL, WALL],
@@ -132,7 +140,9 @@ sizes = (
     bimdf.with_columns(pl.col("bbox").ext.storage())
     .unnest("bbox")
     .select(
-        "id", "class", "parent_id",
+        "id",
+        "class",
+        "parent_id",
         length=pl.col("xmax") - pl.col("xmin"),
         width=pl.col("ymax") - pl.col("ymin"),
         height=pl.col("zmax") - pl.col("zmin"),
@@ -199,7 +209,13 @@ grid, its height above NAP in meters, and its rotation in degrees:
 
 ```python
 crs = bpl.georeferenced_bim_crs(
-    "EPSG:7415", 121400, 487370, 2.0, 0, unit=bimdf, name="Hello Wall"
+    "EPSG:7415",
+    121400,  # easting
+    487370,  # northing
+    2.0,  # height above NAP
+    0,  # rotation
+    unit=bimdf,
+    name="Hello Wall",
 )
 bimdf = bpl.set_crs(bimdf, crs)
 bpl.to_crs(bimdf, "EPSG:7415").select("name", "bbox")
