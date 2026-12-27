@@ -5,8 +5,9 @@ and its geometry columns are geopolars (GeoArrow) dtypes whose metadata names th
 PROJJSON text, also when that is a plain engineering CRS. It is handed out as a `pyproj.CRS`
 (`bdf.crs`) and as PROJJSON (`bdf.projjson`). Readers
 (`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`, `bimpolars.gltf`
-and GeoParquet take it further. The README lists the public functions: keep that list current
-when you add one.
+and GeoParquet take it further. The README explains the concept; `docs/guide/` holds the
+reference. [functions.md](docs/guide/functions.md) lists the public functions: keep that list
+current when you add one.
 
 ## Checks
 
