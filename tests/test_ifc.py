@@ -11,14 +11,15 @@ from bimpolars import (
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
     BimDataFrame,
+    Mesh,
     data,
     read_ifc,
     read_parquet,
 )
 from bimpolars.frame import MODEL_COLUMNS
-from bimpolars.mesh import UNSTYLED_RGBA
+from bimpolars.mesh import UNSTYLED_RGBA, mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET
-from tests.synthetic import style_faces
+from tests.synthetic import mesh_rows, style_faces
 
 SPATIAL = ["IfcSite", "IfcBuilding", "IfcBuildingStorey"]
 
@@ -27,7 +28,8 @@ def test_columns(sixty5_structural: BimDataFrame) -> None:
     frame = sixty5_structural.frame
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
-    assert frame.schema["mesh"] == MESH_DTYPE
+    assert isinstance(frame.schema["mesh"], Mesh)
+    assert frame.schema["mesh"].ext_storage() == MESH_DTYPE
     assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
     assert frame.schema["native_geom"] == NATIVE_GEOM_DTYPE
 
@@ -61,11 +63,11 @@ def test_rows_without_geometry_have_null_mesh_and_bbox(sixty5_structural: BimDat
 def test_styles_match_the_surface_styles(
     sixty5_structural: BimDataFrame, sixty5_structural_model: ifcopenshell.file
 ) -> None:
-    styles = (
-        sixty5_structural.frame.select(pl.col("mesh").struct.field("styles"))
-        .drop_nulls()
-        .explode("styles")
-        .unnest("styles")
+    arrays = mesh_arrays(sixty5_structural.frame["mesh"])
+    styles = arrays.materials.struct.unnest().select(
+        "name",
+        rgba="base_color",
+        face_count=pl.Series(np.diff(arrays.primitive_face_offsets)),
     )
     distinct = styles.group_by("name").agg(pl.col("rgba").n_unique().alias("colours"))
     assert len(distinct) == 15
@@ -76,7 +78,7 @@ def test_styles_match_the_surface_styles(
     assert len(named) == 14
     assert named <= in_file
     unstyled = styles.filter(pl.col("name").is_null())
-    assert unstyled["rgba"].unique().to_list() == [list(UNSTYLED_RGBA)]
+    assert unstyled["rgba"].unique().to_list() == [pytest.approx(UNSTYLED_RGBA)]
     rgba = styles["rgba"].to_numpy()
     assert rgba.min() >= 0 and rgba.max() <= 1
     assert styles["face_count"].min() > 0
@@ -89,29 +91,34 @@ def test_every_face_has_exactly_one_style(sixty5_structural: BimDataFrame) -> No
     assert faces["n_styles"].min() >= 1
 
 
-def test_faces_are_sorted_by_style(sixty5_structural: BimDataFrame) -> None:
-    row = sixty5_structural.frame.filter(pl.col("mesh").struct.field("styles").list.len() > 1).row(
-        0, named=True
+def test_every_primitive_holds_the_vertices_of_its_own_faces(
+    sixty5_structural: BimDataFrame,
+) -> None:
+    primitives = (
+        sixty5_structural.frame["mesh"].ext.storage().struct.field("primitives").drop_nulls()
     )
-    mesh = row["mesh"]
-    faces = np.asarray(mesh["faces"]).reshape(-1, 3)
-    vertices = np.asarray(mesh["vertices"]).reshape(-1, 3)
-    assert faces.max() < len(vertices)
-    start = 0
-    for style in mesh["styles"]:
-        block = faces[start : start + style["face_count"]]
-        assert len(block) == style["face_count"]
-        start += style["face_count"]
-    assert start == len(faces)
+    assert (primitives.list.len() > 1).sum() > 0  # elements of several styles
+    for primitive in primitives.explode().head(500):
+        indices = np.asarray(primitive["indices"])
+        assert len(indices) % 3 == 0
+        assert set(indices.tolist()) == set(range(len(primitive["positions"])))
+        assert primitive["normals"] is None
+
+
+def test_the_shapes_a_model_repeats_are_stored_once_over(sixty5_structural: BimDataFrame) -> None:
+    """ifcopenshell gives a shape in its product's own coordinates, so products of one type
+    store the same primitives, which group_by finds; the matrix places each."""
+    meshes = sixty5_structural.frame["mesh"].ext.storage().drop_nulls()
+    assert len(meshes) == 2647
+    assert meshes.struct.field("primitives").n_unique() == 1211
 
 
 def test_bbox_matches_the_mesh(sixty5_structural: BimDataFrame) -> None:
     rows = sixty5_structural.frame.filter(pl.col("mesh").is_not_null()).head(20)
-    for row in rows.iter_rows(named=True):
-        vertices = np.asarray(row["mesh"]["vertices"]).reshape(-1, 3)
-        bbox = row["bbox"]
-        assert [bbox["xmin"], bbox["ymin"], bbox["zmin"]] == vertices.min(axis=0).tolist()
-        assert [bbox["xmax"], bbox["ymax"], bbox["zmax"]] == vertices.max(axis=0).tolist()
+    for mesh, bbox in zip(mesh_rows(rows["mesh"]), rows["bbox"], strict=True):
+        assert mesh is not None
+        assert [bbox["xmin"], bbox["ymin"], bbox["zmin"]] == mesh["vertices"].min(axis=0).tolist()
+        assert [bbox["xmax"], bbox["ymax"], bbox["zmax"]] == mesh["vertices"].max(axis=0).tolist()
 
 
 def test_model_extent_is_in_millimetres(sixty5_structural: BimDataFrame) -> None:
@@ -258,7 +265,8 @@ def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: BimDataFrame) 
         placed = placement @ np.array([centroid.x, centroid.y, 0.0, 1.0])
         assert placed[0] == pytest.approx((bbox["xmin"] + bbox["xmax"]) / 2, abs=0.02)
         assert placed[1] == pytest.approx((bbox["ymin"] + bbox["ymax"]) / 2, abs=0.02)
-        assert sweep["depth"] == pytest.approx(bbox["zmax"] - bbox["zmin"])
+        # the mesh's positions are rounded to 0.01 mm
+        assert sweep["depth"] == pytest.approx(bbox["zmax"] - bbox["zmin"], abs=0.01)
 
 
 def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: BimDataFrame) -> None:

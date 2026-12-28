@@ -83,7 +83,8 @@ def test_columns_and_dtypes() -> None:
         assert frame[name].null_count() == 3  # the spatial rows have no mesh
     line = shapely.from_wkb(frame["lightbim"][3])
     assert line.geom_type == "LineString" and line.has_z
-    assert coordinates(line).tolist() == [[260, 420, 3200], [260, 420, 6000]]
+    # the mesh's float32 positions are a few nanometres off the authored box
+    assert coordinates(line).ravel().tolist() == pytest.approx([260, 420, 3200, 260, 420, 6000])
     assert frame["lightbim_kind"][3] == {"member": "curve", "role": "column", "load_bearing": None}
     qa = frame["lightbim_qa"][3]
     assert qa["rule"] == "class" and qa["source"] == "mesh"
@@ -105,12 +106,12 @@ def test_the_shape_test_tries_the_plate_before_the_line() -> None:
     surface = geometry(frame, "plate")
     assert surface.geom_type == "Polygon" and surface.area == 1e8
     assert set(coordinates(surface)[:, 2]) == {150.0}
-    assert row(frame, "plate")["deviation"] == 150
+    assert row(frame, "plate")["deviation"] == pytest.approx(150)
     line = geometry(frame, "bar")
     assert coordinates(line).tolist() == [[150, 150, 0], [150, 150, 3000]]
     mass = geometry(frame, "block")
-    assert mass.area == 1000 * 800 and set(coordinates(mass)[:, 2]) == {300.0}
-    assert row(frame, "block")["deviation"] == 300
+    assert mass.area == pytest.approx(1000 * 800) and set(coordinates(mass)[:, 2]) == {300.0}
+    assert row(frame, "block")["deviation"] == pytest.approx(300)
     # 2000 wide, 300 thick and 6000 long: a plate by the plate test, before the line test
     assert set(coordinates(geometry(frame, "wide"))[:, 1]) == {150.0}
 
@@ -126,7 +127,8 @@ def test_the_principal_axes_find_an_inclined_brace() -> None:
     along = np.array([math.cos(math.radians(40)), 0, -math.sin(math.radians(40))])
     assert abs(direction @ along) == pytest.approx(1, abs=1e-9)
     assert np.linalg.norm(ends[1] - ends[0]) == pytest.approx(5000)  # .length is 2D
-    assert row(frame, "brace")["deviation"] == pytest.approx(math.hypot(150, 150))
+    # the inclined brace's positions are rounded to 0.01 mm
+    assert row(frame, "brace")["deviation"] == pytest.approx(math.hypot(150, 150), abs=0.01)
     # An upright box around the same brace is 4000 x 300 x 3400: it would pass the plate test
     upright = {"id": "upright", "class": PROXY, "mesh": box(0, 0, 0, 4000, 300, 3400)}
     assert row(reduce([upright]), "upright")["member"] == "surface"
@@ -151,7 +153,7 @@ def test_a_wall_with_openings_gets_holes_and_parts() -> None:
     xyz = coordinates(holed)
     assert set(xyz[:, 1]) == {150.0}  # the midplane of a 300 thick wall along x
     assert xyz[:, 2].min() == 0 and xyz[:, 2].max() == 3000
-    assert row(frame, "window")["deviation"] == 150
+    assert row(frame, "window")["deviation"] == pytest.approx(150)
     parts = geometry(frame, "door")
     assert parts.geom_type == "MultiPolygon" and len(parts.geoms) == 2
     assert plane_area(parts) == pytest.approx(5000 * 3000)
@@ -197,7 +199,7 @@ def test_the_sweep_places_the_midplane() -> None:
     upright = geometry(frame, "wall")
     assert set(coordinates(upright)[:, 1]) == {150.0}
     assert plane_area(upright) == pytest.approx(6000 * 3000)
-    assert frame["deviation"].to_list() == [125, 150]
+    assert frame["deviation"].to_list() == pytest.approx([125, 150])
 
 
 def test_supports_and_masses() -> None:
@@ -219,7 +221,7 @@ def test_supports_and_masses() -> None:
     bearing = geometry(frame, "footing")
     assert set(coordinates(bearing)[:, 2]) == {-1000.0} and bearing.area == 2000 * 2000
     assert row(frame, "footing")["deviation"] == 1000
-    assert set(coordinates(geometry(frame, "raft"))[:, 2]) == {-800.0}
+    assert coordinates(geometry(frame, "raft"))[:, 2] == pytest.approx(-800.0)
     assert set(coordinates(geometry(frame, "floor"))[:, 2]) == {125.0}
     assert set(coordinates(geometry(frame, "block"))[:, 2]) == {300.0}
     assert coordinates(geometry(frame, "pile")).tolist() == [[200, 200, -12_000], [200, 200, 0]]
@@ -242,8 +244,8 @@ def test_a_mass_whose_mesh_is_not_closed_sits_at_the_centre_of_its_box() -> None
     }
     frame = reduce([planting, closed])
     assert frame["member"].to_list() == ["mass", "mass"]
-    assert set(coordinates(geometry(frame, "planting"))[:, 2]) == {900.0}
-    assert row(frame, "planting")["deviation"] == 900.0
+    assert coordinates(geometry(frame, "planting"))[:, 2] == pytest.approx(900.0)
+    assert row(frame, "planting")["deviation"] == pytest.approx(900.0)
     # A closed mesh keeps its centre of gravity: 1e9 mm3 at z 500 and 0.2e9 at z 1400
     assert coordinates(geometry(frame, "closed"))[:, 2] == pytest.approx(650.0)
 
@@ -440,11 +442,12 @@ def test_sixty5_structural_deviations_are_bounded(sixty5_lightbim: BimDataFrame)
     # 600 x 1200 (671), the piles are round with a radius of 300
     curves = frame.filter(pl.col("member") == "curve")
     assert curves["deviation"].max() < 700
-    assert curves.filter(pl.col("class") == "IfcPile")["deviation"].to_numpy() == pytest.approx(300)
+    piles = curves.filter(pl.col("class") == "IfcPile")["deviation"].to_numpy()
+    assert piles == pytest.approx(300, abs=0.01)  # the positions are rounded to 0.01 mm
     # A surface's deviation is its half-thickness: walls up to 510, floors up to 400
     surfaces = frame.filter(pl.col("member") == "surface")
     assert surfaces["deviation"].max() < 300
-    assert surfaces["deviation"].min() >= 100
+    assert surfaces["deviation"].min() >= 100 - 0.01
     # A support's deviation is its height above the bearing level
     supports = frame.filter(pl.col("member") == "support")
     box = supports["bbox"].ext.storage().struct.unnest()

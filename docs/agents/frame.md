@@ -16,9 +16,11 @@ the `geog` column ([geobim.md](geobim.md)).
   `bbox` is a `geopolars.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
   and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
 - `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
-  CRS fresh from a reader; `geog` always carries OGC:CRS84h (`geometry.GEOG_CRS`). `mesh`,
-  `native_geom` and `elevation` have no geopolars type and are in the BIM CRS of `bbox`.
-  A frame needs one of the three for its CRS: the constructor refuses a frame without.
+  CRS fresh from a reader, and so does `mesh`, a `geometry.Mesh`: bimpolars' own Arrow
+  extension type `bimpolars.mesh` with the same `{"crs": ...}` metadata (#62). `geog` always
+  carries OGC:CRS84h (`geometry.GEOG_CRS`). `native_geom` and `elevation` have no CRS of their
+  own and are in the BIM CRS. A frame needs one of the four for its CRS: the constructor
+  refuses a frame without.
 - One frame, one BIM CRS. The constructor refuses columns that name different CRSs; `concat`
   refuses models in different CRSs, after relabelling those that pyproj reads as exactly the
   same (`is_exact_same`, not `==`, which calls two engineering CRSs that differ only by name
@@ -52,9 +54,12 @@ the `geog` column ([geobim.md](geobim.md)).
   output is `bdf` shows `_display_`: the CRS name above a table whose `format_mapping` shows
   the geometry columns as WKT (`geometry.wkt_of`: marimo hands it WKB bytes for `Wkb` and
   nested `{x, y, z}` dicts for a native type); `repr` and `_repr_html_` name the CRS too.
-- Parquet layout 3: the `bimpolars` metadata entry is `{"version": 3}` and the CRS is in the
-  dtypes; `footprint`, `lightbim` and `geog` go to disk as `Wkb` and come back as their
-  types. Files of layout 2 (`bim_crs` column) and 1 (`{"version": 1, "crs": ...}`) still read.
+- Parquet layout 4: the CRS is in the dtypes, and the `bimpolars` metadata entry
+  `{"version": 4, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
+  does for its columns, for readers that drop Arrow extension types. `footprint`, `lightbim`
+  and `geog` go to disk as `Wkb` and come back as their types. Files of layout 3 (the mesh as
+  `{vertices, faces, styles}`, converted on read by `mesh.layout_3_meshes`, `bbox` with it),
+  2 (`bim_crs` column) and 1 (`{"version": 1, "crs": ...}`) still read.
 
 ## Rows
 
@@ -79,8 +84,21 @@ of a model with many property sets costs gigabytes (the architectural model in
 
 ## Meshes
 
-`src/bimpolars/mesh.py` holds the `Mesh` the readers end with, `Style`, `styled_mesh` (faces
-sorted by style), `mesh_frame`, which builds the `mesh` and `bbox` columns from it, and
-`mesh_arrays`, which reads a `mesh` column back into flat arrays with per-row offsets. Code that
-reads a `mesh` column uses `mesh_arrays` (#18: features and lightbim do; geobim, gltf and
-speckle still walk the column themselves).
+A `mesh` row mirrors a glTF mesh under one flat node (#62): `matrix`, 16 float64 numbers
+column-major like glTF's `node.matrix`, takes the row's own coordinates into the column's CRS
+(z up, CRS unit), and `primitives` holds one glTF primitive per style: float32 `positions` in
+metres and y up, `indices` (triangles), `normals` (null so far) and a `material`
+(`MATERIAL_DTYPE`, glTF's metallic-roughness names). Readers keep the source's own origin (an
+IFC product's placement via `ifcopenshell.util.shape.get_shape_matrix`, a Speckle instance's
+transform) and use the centre of the row's box instead when there is none or the local
+coordinates pass `mesh.LOCAL_LIMIT` (128 m). Positions are rounded to `mesh.POSITION_STEP`
+(0.01 mm) before the float32 cast, so a shape the model repeats is byte-equal on every row and
+a `group_by` on `primitives` finds it (Sixty5 structural: 2647 meshes, 1211 distinct). `bbox`
+is the bounds of the stored mesh, up to ~5 µm off the source's, so footprints stay inside it.
+
+`src/bimpolars/mesh.py` holds the `SourceMesh` the readers end with (world or local vertices,
+faces, styles and an optional matrix), `Style`, `styled_mesh` (faces sorted by style),
+`mesh_frame`, which builds the `mesh` and `bbox` columns from them, and `mesh_arrays`, which
+reads a `mesh` column back into world float64 vertices, faces and materials with per-row
+offsets. Code that reads a `mesh` column uses `mesh_arrays`; `placed_meshes` swaps the
+matrices and keeps the primitives (`to_crs`).
