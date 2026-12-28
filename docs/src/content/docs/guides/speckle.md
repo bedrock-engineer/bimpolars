@@ -1,4 +1,7 @@
-# Speckle
+---
+title: Speckle
+description: Read a Speckle version into a DataFrame.
+---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
 version's v3 objects: the JSON graph of a root collection, `DataObject`s with their
@@ -14,8 +17,8 @@ from bimpolars import data
 
 arch = data.RVT_SPECKLE_ARCH  # the Revit Advanced Sample, architecture
 objects = bim.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.version_id)
-bdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
-bdf.filter(pl.col("class") == "Walls").select(
+bimdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
+bimdf.filter(pl.col("class") == "Walls").select(
     "id",
     "name",
     "container",  # the level: a row with class "Levels" and the elevation
@@ -29,7 +32,7 @@ from bimpolars.bundle import bundle_objects  # the [speckle] extra
 
 bundle = f"{data.DATA_URL}{arch.bundle}"  # the bundle's folder, or its URL in the bucket
 same = bim.read_speckle(bundle_objects(bundle), bundle)
-same.equals(bdf)  # True: the bucket's objects were built the same way
+same.equals(bimdf)  # True: the bucket's objects were built the same way
 ```
 
 - One row per element: the objects under the root's `elements`, collections traversed, the
@@ -60,7 +63,7 @@ same.equals(bdf)  # True: the bucket's objects were built the same way
   their `elevation` and the id `level-<node id>`, and every element's `container` points at
   its level, so `simple_features` places the footprints at the level. Without one, `container`
   and `elevation` are null.
-- `mesh` and `bbox` in the model's units; quads and n-gons are fan-triangulated. A style is the
+- `mesh` and `bbox` in the model's CRS; quads and n-gons are fan-triangulated. A material is the
   `RenderMaterial` the root's `renderMaterialProxies` give the mesh, its element or its
   instance; a definition's mesh without one gets, with a bundle, the material the envelope
   attaches to the bundle geometry it came from (`def-geo-<geometry index>`). The first proxy

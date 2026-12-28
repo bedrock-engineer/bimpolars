@@ -1,0 +1,20 @@
+{
+  "name": "bimpolars-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.1",
+    "@astrojs/starlight": "^0.42.1",
+    "@fontsource/figtree": "^5.3.0",
+    "@fontsource/source-code-pro": "^5.3.0",
+    "astro": "^7.3.2",
+    "starlight-links-validator": "^0.26.0",
+    "unist-util-visit": "^5.0.0"
+  }
+}

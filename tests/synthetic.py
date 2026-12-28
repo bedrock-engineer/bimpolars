@@ -1,4 +1,4 @@
-"""Synthetic BimDataFrames for the tests: boxes as meshes in a three-level spatial structure,
+"""Synthetic BIM DataFrames for the tests: boxes as meshes in a three-level spatial structure,
 and the helpers the test modules share."""
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import shapely
 
 from bimpolars import (
     NATIVE_GEOM_DTYPE,
-    BimDataFrame,
     engineering_crs,
     properties_series,
+    set_crs,
 )
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes, mesh_arrays
 
@@ -125,8 +125,8 @@ def sweep(
     }
 
 
-def model(rows: list[dict[str, Any]]) -> BimDataFrame:
-    """A BimDataFrame from rows with id, class, container, elevation and mesh.
+def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
+    """A BIM DataFrame from rows with id, class, container, elevation and mesh.
 
     A row may also carry ``properties`` (a dict of property sets) and ``native_geom`` (a list
     of :func:`sweep`); the columns are Null when no row does.
@@ -150,7 +150,7 @@ def model(rows: list[dict[str, Any]]) -> BimDataFrame:
             *stored([row.get("mesh") for row in rows]),
         ]
     )
-    return BimDataFrame(frame, engineering_crs("Synthetic", unit="millimetre"))
+    return set_crs(frame, engineering_crs("Synthetic", unit="millimetre"))
 
 
 SPATIAL = [
@@ -172,12 +172,25 @@ def stored(meshes: list[dict[str, Any] | None], *, unit: float = 0.001) -> pl.Da
     return layout_3_meshes(authored, unit=unit)
 
 
+def linear(rgba: list[float]) -> list[float]:
+    """An sRGB colour with opacity as glTF's linear ``base_color`` (IEC 61966-2-1)."""
+    rgb = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgba[:3]]
+    return [*rgb, rgba[3]]
+
+
+def srgb(base_color: Any) -> list[float]:
+    """A linear ``base_color`` back in sRGB, as the source gave it, to six decimals."""
+    values = [float(c) for c in base_color]
+    rgb = [c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055 for c in values[:3]]
+    return [round(c, 6) for c in [*rgb, values[3]]]
+
+
 def mesh_rows(mesh: pl.Series) -> list[dict[str, Any] | None]:
     """Every row's mesh as the tests read it, None without one.
 
     ``vertices`` is ``(n, 3)`` in the column's CRS (the primitives' positions placed by the
     row's matrix), ``faces`` ``(m, 3)`` indices into them, and ``styles`` per primitive its
-    material's ``name`` and ``rgba`` (the ``base_color``) and its ``face_count``.
+    material's ``name``, ``rgba`` (the ``base_color`` back in sRGB) and its ``face_count``.
     """
     arrays = mesh_arrays(mesh)
     names = arrays.materials.struct.field("name").to_list()
@@ -193,7 +206,7 @@ def mesh_rows(mesh: pl.Series) -> list[dict[str, Any] | None]:
             "styles": [
                 {
                     "name": names[p],
-                    "rgba": [float(str(c)) for c in colours[p]],
+                    "rgba": srgb(colours[p]),
                     "face_count": int(face_counts[p]),
                 }
                 for p in primitives
@@ -204,12 +217,16 @@ def mesh_rows(mesh: pl.Series) -> list[dict[str, Any] | None]:
 
 def materials(mesh: pl.Series) -> pl.DataFrame:
     """Every primitive of a mesh column: its material's ``name``, ``rgba`` (the
-    ``base_color``) and its ``face_count``."""
+    ``base_color`` back in sRGB) and its ``face_count``."""
     arrays = mesh_arrays(mesh)
-    return arrays.materials.struct.unnest().select(
-        "name",
-        rgba="base_color",
-        face_count=pl.Series(np.diff(arrays.primitive_face_offsets)),
+    colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
+    return pl.DataFrame(
+        {
+            "name": arrays.materials.struct.field("name"),
+            "rgba": [srgb(colour) for colour in colours],
+            "face_count": np.diff(arrays.primitive_face_offsets),
+        },
+        schema_overrides={"rgba": pl.Array(pl.Float64, 4)},
     )
 
 

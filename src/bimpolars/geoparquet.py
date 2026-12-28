@@ -1,11 +1,11 @@
-"""GeoParquet for the geometry columns of a BimDataFrame, or of any frame cut from one.
+"""GeoParquet for the geometry columns of a DataFrame, a BIM DataFrame or any frame cut from one.
 
 A Parquet file is GeoParquet (https://geoparquet.org) when its file metadata has a ``geo``
 key that names the geometry columns, their encoding and their CRS. ``geo_metadata`` builds
 that entry for a frame with a geometry column from ``GEOMETRY_COLUMNS``, each with the CRS
 its geopolars dtype names, as PROJJSON (the BIM CRS; ``geog`` is always OGC:CRS84h), so that
 DuckDB, geopandas and GDAL read the frame with its CRS. ``write_geoparquet`` writes the
-geometry columns as ISO WKB with that entry: ``bimpolars.BimDataFrame.write_parquet`` for a
+geometry columns as ISO WKB with that entry: ``bimpolars.write_parquet`` for a
 model, and directly for a frame that is no model, such as the ``geog`` of models in
 different BIM CRSs stacked for a web map. When the frame has its ``bbox`` column, the
 entry also names it as the *covering* of each column in the BIM CRS: a pointer that tells a
@@ -43,7 +43,7 @@ GEOPARQUET_VERSION = "1.1.0"
 """The GeoParquet specification version the metadata follows."""
 
 GEOMETRY_COLUMNS: tuple[str, ...] = (GEOG_COLUMN, "footprint", "lightbim")
-"""The geometry columns a BimDataFrame can hold; the first one present is the primary.
+"""The geometry columns a BIM DataFrame can hold; the first one present is the primary.
 
 ``geog`` (the footprints in OGC:CRS84h, from ``bimpolars.geobim.with_geog``) comes before
 ``footprint`` (in the BIM CRS, from ``bimpolars.simple_features``): a reader that takes
@@ -136,9 +136,9 @@ def write_geoparquet(file: str | Path | IO[bytes], frame: pl.DataFrame, **kwargs
 
     The columns of ``GEOMETRY_COLUMNS`` are written as ISO WKB, which every GeoParquet reader
     takes, and the file metadata gets the ``geo`` entry of ``geo_metadata``. Use it for a frame
-    that is no BimDataFrame, such as the ``geog`` of models in different BIM CRSs stacked with
-    ``polars.concat`` for a web map; a BimDataFrame has ``write_parquet``, which marks the
-    file as a model too.
+    that is no BIM DataFrame, such as the ``geog`` of models in different BIM CRSs stacked with
+    ``polars.concat`` for a web map; a BIM DataFrame goes through ``bimpolars.write_parquet``,
+    which marks the file as a model too.
 
     Args:
         file (str | Path | IO[bytes]): Where to write: a path or a binary file object.

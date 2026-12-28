@@ -1,4 +1,4 @@
-"""The geometry columns of a BimDataFrame: geopolars columns with the CRS in their dtype.
+"""The geometry columns of a BIM DataFrame: geopolars columns with the CRS in their dtype.
 
 geopolars (https://github.com/pola-rs/geopolars) keeps a geometry column in a GeoArrow
 extension dtype whose metadata names the column's CRS, one CRS for every row. bimpolars puts
@@ -57,7 +57,9 @@ MATERIAL_DTYPE = pl.Struct(
 """The material of a mesh primitive: a subset of a glTF ``material``.
 
 ``name`` is the source's name for the style (null for faces without one) and ``base_color``
-the glTF ``pbrMetallicRoughness.baseColorFactor``: linear RGBA, each 0..1. ``metallic``,
+the glTF ``pbrMetallicRoughness.baseColorFactor``: linear RGBA, each 0..1. Sources give
+colours in sRGB (an IFC surface style, a Speckle ``RenderMaterial``); the readers convert
+them, so a viewer that follows glTF draws the colour the authoring tool showed. ``metallic``,
 ``roughness`` and ``double_sided`` are glTF's ``metallicFactor``, ``roughnessFactor`` and
 ``doubleSided``; null where the source does not say, which a glb export fills with its own
 defaults.
