@@ -19,7 +19,7 @@ from bimpolars import (
 from bimpolars.frame import MODEL_COLUMNS
 from bimpolars.mesh import UNSTYLED_RGBA, mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET
-from tests.synthetic import mesh_rows, style_faces
+from tests.synthetic import materials, mesh_rows, style_faces
 
 SPATIAL = ["IfcSite", "IfcBuilding", "IfcBuildingStorey"]
 
@@ -63,12 +63,7 @@ def test_rows_without_geometry_have_null_mesh_and_bbox(sixty5_structural: BimDat
 def test_styles_match_the_surface_styles(
     sixty5_structural: BimDataFrame, sixty5_structural_model: ifcopenshell.file
 ) -> None:
-    arrays = mesh_arrays(sixty5_structural.frame["mesh"])
-    styles = arrays.materials.struct.unnest().select(
-        "name",
-        rgba="base_color",
-        face_count=pl.Series(np.diff(arrays.primitive_face_offsets)),
-    )
+    styles = materials(sixty5_structural.frame["mesh"])
     distinct = styles.group_by("name").agg(pl.col("rgba").n_unique().alias("colours"))
     assert len(distinct) == 15
     assert distinct["colours"].max() == 1
@@ -82,6 +77,13 @@ def test_styles_match_the_surface_styles(
     rgba = styles["rgba"].to_numpy()
     assert rgba.min() >= 0 and rgba.max() <= 1
     assert styles["face_count"].min() > 0
+    # IFC colours are sRGB; the column holds them linear, as glTF's baseColorFactor
+    concrete = "AT_Concrete - Cast-in-Place Concrete"
+    rows = styles.filter(pl.col("name") == concrete)
+    assert rows["rgba"][0].to_list() == pytest.approx([168 / 255, 183 / 255, 219 / 255, 1.0])
+    stored = mesh_arrays(sixty5_structural.frame["mesh"]).materials.struct.unnest()
+    base_color = stored.filter(pl.col("name") == concrete)["base_color"][0].to_list()
+    assert base_color == pytest.approx([0.3916, 0.4735, 0.7084, 1.0], abs=1e-4)
 
 
 def test_every_face_has_exactly_one_style(sixty5_structural: BimDataFrame) -> None:

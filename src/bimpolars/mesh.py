@@ -19,7 +19,7 @@ import polars as pl
 from bimpolars.geometry import BBOX_COLUMN, MESH_COLUMN, MESH_DTYPE, Mesh
 
 type Rgba = tuple[float, float, float, float]
-"""A colour and opacity, each 0..1."""
+"""A colour in sRGB, as sources and colour pickers give it, and an opacity, each 0..1."""
 
 UNSTYLED_RGBA: Rgba = (0.7, 0.7, 0.7, 1.0)
 """The colour of faces without a style, in every reader: the grey ifcopenshell gives them."""
@@ -56,7 +56,8 @@ class Style(NamedTuple):
 
     Attributes:
         name (str | None): The style's name; None for faces without a style.
-        rgba (Rgba): The style's colour and opacity, each 0..1.
+        rgba (Rgba): The style's colour in sRGB and its opacity, each 0..1, as the source
+            gives them; ``mesh_frame`` stores the colour linear, as glTF's ``base_color``.
     """
 
     name: str | None
@@ -258,8 +259,10 @@ def mesh_frame(meshes: Sequence[SourceMesh], *, unit: float) -> pl.DataFrame:
     """Builds the ``mesh`` and ``bbox`` columns of rows that have geometry.
 
     Each mesh becomes one glTF mesh with one primitive per style and the matrix that places it.
-    The positions are the source's own coordinates in metres, y up, rounded to
-    ``POSITION_STEP``, as float32; the matrix takes them into the BIM CRS, z up and in its unit.
+    A style's sRGB colour becomes the material's ``base_color`` in linear RGB, as glTF defines
+    it, with the opacity unchanged. The positions are the source's own coordinates in metres,
+    y up, rounded to ``POSITION_STEP``, as float32; the matrix takes them into the BIM CRS, z up
+    and in its unit.
     A mesh without a matrix of its own (vertices in the BIM CRS already), or whose vertices lie
     past ``LOCAL_LIMIT``, is placed at the centre of its bounding box. The ``bbox`` is that of
     the stored mesh, as ``mesh_arrays`` reads it back, so that it covers everything derived from
@@ -331,7 +334,7 @@ def mesh_frame(meshes: Sequence[SourceMesh], *, unit: float) -> pl.DataFrame:
         pl.DataFrame(
             [
                 pl.Series("name", names, dtype=pl.String),
-                pl.Series("base_color", np.array(colours, dtype=np.float32).reshape(-1, 4)),
+                pl.Series("base_color", _linear(np.array(colours).reshape(-1, 4))),
             ]
         ).select(
             pl.struct(
@@ -496,6 +499,15 @@ def _lists(values: pl.Series, counts: np.ndarray[Any, np.dtype[np.int64]]) -> pl
 
 def _rgba(values: Sequence[float]) -> Rgba:
     return (values[0], values[1], values[2], values[3])
+
+
+def _linear(rgba: np.ndarray[Any, np.dtype[np.float64]]) -> np.ndarray[Any, np.dtype[np.float32]]:
+    """SRGB colours with opacity as linear ones, the opacity unchanged (IEC 61966-2-1)."""
+    rgb = rgba[:, :3]
+    curve = ((np.maximum(rgb, 0.04045) + 0.055) / 1.055) ** 2.4
+    linear = rgba.copy()
+    linear[:, :3] = np.where(rgb <= 0.04045, rgb / 12.92, curve)
+    return linear.astype(np.float32)
 
 
 def _counts(lists: pl.Series) -> np.ndarray[Any, np.dtype[np.int64]]:

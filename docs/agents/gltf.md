@@ -14,8 +14,9 @@ in the core.
   column: openings and meshless rows are left out) holds the mesh, so that float32 stays
   precise far from the origin.
 - One primitive and material per `(name, base_color)`, sorted by name with the unstyled last;
-  `IfcOpeningElement` rows left out. `base_color` is float32 in the column, so it is written as
-  the shortest decimal that gives the same float32 (0.7, not 0.699999988).
+  `IfcOpeningElement` rows left out. `base_color` is linear (the readers convert the sources'
+  sRGB) and float32 in the column, so it is written as the shortest decimal that gives the same
+  float32 (0.2, not 0.200000003).
 - `normals=True` (default) writes non-indexed triangles with flat normals (3 vertices per face:
   ifcopenshell welds vertices by position, so averaged vertex normals would shade a box
   smooth); `normals=False` writes the vertices and faces of `mesh_arrays`, indexed, without
