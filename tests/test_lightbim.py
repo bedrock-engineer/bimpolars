@@ -14,10 +14,10 @@ import shapely
 from bimpolars import (
     FEATURE_COLUMNS,
     LIGHTBIM_COLUMNS,
-    BimDataFrame,
     data,
     read_parquet,
     simple_features,
+    write_parquet,
 )
 from bimpolars.frame import MODEL_COLUMNS
 from bimpolars.geometry import crs_label, geometries
@@ -31,8 +31,8 @@ PROXY = "IfcBuildingElementProxy"
 
 def reduce(rows: list[dict[str, Any]], **kwargs: Any) -> pl.DataFrame:
     """The LightBIM columns of the element rows, unnested, keyed by id."""
-    bdf = simple_features(model([*SPATIAL, *rows]), lightbim=True, **kwargs)
-    return bdf.frame.tail(len(rows)).select(
+    bimdf = simple_features(model([*SPATIAL, *rows]), lightbim=True, **kwargs)
+    return bimdf.tail(len(rows)).select(
         "id",
         "lightbim",
         pl.col("lightbim_kind").struct.unnest(),
@@ -72,8 +72,8 @@ def plane_area(geom: Any) -> float:
 def test_columns_and_dtypes() -> None:
     column = {"id": "c", "class": "IfcColumn", "container": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
-    bdf = simple_features(model([*SPATIAL, column]), lightbim=True)
-    frame = bdf.frame
+    bimdf = simple_features(model([*SPATIAL, column]), lightbim=True)
+    frame = bimdf
     assert frame.columns == [*MODEL_COLUMNS, *FEATURE_COLUMNS, *LIGHTBIM_COLUMNS]
     assert isinstance(frame.schema["lightbim"], LIGHTBIM_DTYPE)
     assert crs_label(frame.schema["lightbim"]) == crs_label(frame.schema["bbox"])
@@ -83,13 +83,14 @@ def test_columns_and_dtypes() -> None:
         assert frame[name].null_count() == 3  # the spatial rows have no mesh
     line = shapely.from_wkb(frame["lightbim"][3])
     assert line.geom_type == "LineString" and line.has_z
-    assert coordinates(line).tolist() == [[260, 420, 3200], [260, 420, 6000]]
+    # the mesh's float32 positions are a few nanometres off the authored box
+    assert coordinates(line).ravel().tolist() == pytest.approx([260, 420, 3200, 260, 420, 6000])
     assert frame["lightbim_kind"][3] == {"member": "curve", "role": "column", "load_bearing": None}
     qa = frame["lightbim_qa"][3]
     assert qa["rule"] == "class" and qa["source"] == "mesh"
     assert qa["deviation"] == pytest.approx(math.hypot(250, 400))
-    twice = simple_features(bdf, lightbim=True)
-    assert twice.frame.columns == frame.columns and twice.equals(bdf)
+    twice = simple_features(bimdf, lightbim=True)
+    assert twice.columns == frame.columns and twice.equals(bimdf)
 
 
 def test_the_shape_test_tries_the_plate_before_the_line() -> None:
@@ -105,12 +106,12 @@ def test_the_shape_test_tries_the_plate_before_the_line() -> None:
     surface = geometry(frame, "plate")
     assert surface.geom_type == "Polygon" and surface.area == 1e8
     assert set(coordinates(surface)[:, 2]) == {150.0}
-    assert row(frame, "plate")["deviation"] == 150
+    assert row(frame, "plate")["deviation"] == pytest.approx(150)
     line = geometry(frame, "bar")
     assert coordinates(line).tolist() == [[150, 150, 0], [150, 150, 3000]]
     mass = geometry(frame, "block")
-    assert mass.area == 1000 * 800 and set(coordinates(mass)[:, 2]) == {300.0}
-    assert row(frame, "block")["deviation"] == 300
+    assert mass.area == pytest.approx(1000 * 800) and set(coordinates(mass)[:, 2]) == {300.0}
+    assert row(frame, "block")["deviation"] == pytest.approx(300)
     # 2000 wide, 300 thick and 6000 long: a plate by the plate test, before the line test
     assert set(coordinates(geometry(frame, "wide"))[:, 1]) == {150.0}
 
@@ -126,7 +127,8 @@ def test_the_principal_axes_find_an_inclined_brace() -> None:
     along = np.array([math.cos(math.radians(40)), 0, -math.sin(math.radians(40))])
     assert abs(direction @ along) == pytest.approx(1, abs=1e-9)
     assert np.linalg.norm(ends[1] - ends[0]) == pytest.approx(5000)  # .length is 2D
-    assert row(frame, "brace")["deviation"] == pytest.approx(math.hypot(150, 150))
+    # the inclined brace's positions are rounded to 0.01 mm
+    assert row(frame, "brace")["deviation"] == pytest.approx(math.hypot(150, 150), abs=0.01)
     # An upright box around the same brace is 4000 x 300 x 3400: it would pass the plate test
     upright = {"id": "upright", "class": PROXY, "mesh": box(0, 0, 0, 4000, 300, 3400)}
     assert row(reduce([upright]), "upright")["member"] == "surface"
@@ -151,7 +153,7 @@ def test_a_wall_with_openings_gets_holes_and_parts() -> None:
     xyz = coordinates(holed)
     assert set(xyz[:, 1]) == {150.0}  # the midplane of a 300 thick wall along x
     assert xyz[:, 2].min() == 0 and xyz[:, 2].max() == 3000
-    assert row(frame, "window")["deviation"] == 150
+    assert row(frame, "window")["deviation"] == pytest.approx(150)
     parts = geometry(frame, "door")
     assert parts.geom_type == "MultiPolygon" and len(parts.geoms) == 2
     assert plane_area(parts) == pytest.approx(5000 * 3000)
@@ -197,7 +199,7 @@ def test_the_sweep_places_the_midplane() -> None:
     upright = geometry(frame, "wall")
     assert set(coordinates(upright)[:, 1]) == {150.0}
     assert plane_area(upright) == pytest.approx(6000 * 3000)
-    assert frame["deviation"].to_list() == [125, 150]
+    assert frame["deviation"].to_list() == pytest.approx([125, 150])
 
 
 def test_supports_and_masses() -> None:
@@ -219,7 +221,7 @@ def test_supports_and_masses() -> None:
     bearing = geometry(frame, "footing")
     assert set(coordinates(bearing)[:, 2]) == {-1000.0} and bearing.area == 2000 * 2000
     assert row(frame, "footing")["deviation"] == 1000
-    assert set(coordinates(geometry(frame, "raft"))[:, 2]) == {-800.0}
+    assert coordinates(geometry(frame, "raft"))[:, 2] == pytest.approx(-800.0)
     assert set(coordinates(geometry(frame, "floor"))[:, 2]) == {125.0}
     assert set(coordinates(geometry(frame, "block"))[:, 2]) == {300.0}
     assert coordinates(geometry(frame, "pile")).tolist() == [[200, 200, -12_000], [200, 200, 0]]
@@ -242,8 +244,8 @@ def test_a_mass_whose_mesh_is_not_closed_sits_at_the_centre_of_its_box() -> None
     }
     frame = reduce([planting, closed])
     assert frame["member"].to_list() == ["mass", "mass"]
-    assert set(coordinates(geometry(frame, "planting"))[:, 2]) == {900.0}
-    assert row(frame, "planting")["deviation"] == 900.0
+    assert coordinates(geometry(frame, "planting"))[:, 2] == pytest.approx(900.0)
+    assert row(frame, "planting")["deviation"] == pytest.approx(900.0)
     # A closed mesh keeps its centre of gravity: 1e9 mm3 at z 500 and 0.2e9 at z 1400
     assert coordinates(geometry(frame, "closed"))[:, 2] == pytest.approx(650.0)
 
@@ -308,7 +310,7 @@ def test_classes_that_are_no_member_and_rows_without_a_mesh_are_null() -> None:
     # The caller's kind can still make an opening a member
     with_kind = reduce([opening], kind=pl.lit("mass"))
     assert with_kind["member"].to_list() == ["mass"]
-    assert simple_features(model(SPATIAL), lightbim=True).frame["lightbim"].null_count() == 3
+    assert simple_features(model(SPATIAL), lightbim=True)["lightbim"].null_count() == 3
 
 
 def test_load_bearing_comes_from_the_properties_else_the_table() -> None:
@@ -352,27 +354,27 @@ def test_lightbim_is_a_geoparquet_geometry(tmp_path: Any) -> None:
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     slab = {"id": "slab", "class": "IfcSlab", "container": "storey"}
     slab["mesh"] = box(-1000, -1000, 2800, 1000, 1000, 3200)
-    bdf = simple_features(model([*SPATIAL, column, slab]), lightbim=True)
+    bimdf = simple_features(model([*SPATIAL, column, slab]), lightbim=True)
     path = tmp_path / "lightbim.parquet"
-    bdf.write_parquet(path)
+    write_parquet(bimdf, path)
     geo = json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY])
     assert geo["primary_column"] == "footprint"
     assert list(geo["columns"]) == ["footprint", "lightbim"]
     assert geo["columns"]["lightbim"]["geometry_types"] == ["LineString Z", "Polygon Z"]
     assert geo["columns"]["lightbim"]["covering"]["bbox"]["xmin"] == ["bbox", "xmin"]
-    assert read_parquet(path).equals(bdf)
+    assert read_parquet(path).equals(bimdf)
 
 
 # Sixty5
 
 
 @pytest.fixture(scope="module")
-def sixty5_lightbim(sixty5_structural: BimDataFrame) -> BimDataFrame:
+def sixty5_lightbim(sixty5_structural: pl.DataFrame) -> pl.DataFrame:
     return simple_features(sixty5_structural, lightbim=True)
 
 
-def unnested(bdf: BimDataFrame) -> pl.DataFrame:
-    return bdf.frame.select(
+def unnested(bimdf: pl.DataFrame) -> pl.DataFrame:
+    return bimdf.select(
         "id",
         "name",
         "class",
@@ -384,7 +386,7 @@ def unnested(bdf: BimDataFrame) -> pl.DataFrame:
     )
 
 
-def test_sixty5_structural_kinds(sixty5_lightbim: BimDataFrame) -> None:
+def test_sixty5_structural_kinds(sixty5_lightbim: pl.DataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     counts = frame.group_by("class", "member", "role").len().sort("class", "member", "role")
     assert {tuple(key): n for *key, n in counts.iter_rows()} == {
@@ -434,24 +436,25 @@ def test_sixty5_structural_kinds(sixty5_lightbim: BimDataFrame) -> None:
     }
 
 
-def test_sixty5_structural_deviations_are_bounded(sixty5_lightbim: BimDataFrame) -> None:
+def test_sixty5_structural_deviations_are_bounded(sixty5_lightbim: pl.DataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     # A curve member's deviation is the half-diagonal of its section: the deepest beam is
     # 600 x 1200 (671), the piles are round with a radius of 300
     curves = frame.filter(pl.col("member") == "curve")
     assert curves["deviation"].max() < 700
-    assert curves.filter(pl.col("class") == "IfcPile")["deviation"].to_numpy() == pytest.approx(300)
+    piles = curves.filter(pl.col("class") == "IfcPile")["deviation"].to_numpy()
+    assert piles == pytest.approx(300, abs=0.01)  # the positions are rounded to 0.01 mm
     # A surface's deviation is its half-thickness: walls up to 510, floors up to 400
     surfaces = frame.filter(pl.col("member") == "surface")
     assert surfaces["deviation"].max() < 300
-    assert surfaces["deviation"].min() >= 100
+    assert surfaces["deviation"].min() >= 100 - 0.01
     # A support's deviation is its height above the bearing level
     supports = frame.filter(pl.col("member") == "support")
     box = supports["bbox"].ext.storage().struct.unnest()
     assert supports["deviation"].to_numpy() == pytest.approx((box["zmax"] - box["zmin"]).to_numpy())
 
 
-def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: BimDataFrame) -> None:
+def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: pl.DataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     curves = frame.filter(pl.col("member") == "curve")
     lines = geometries(curves["lightbim"])
@@ -488,7 +491,7 @@ def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: BimDataFram
     # A beam with a sweep lies on the centroid line of its profile: on the centre of the
     # section for the rectangles, HEAs and hollow sections, off it by the centroid's offset
     # for the angles (43 mm for an L200x200x20), the UNPs and the Z sections
-    swept = sixty5_lightbim.frame.filter(
+    swept = sixty5_lightbim.filter(
         (pl.col("class") == "IfcBeam")
         & pl.col("lightbim_qa").struct.field("source").str.starts_with("extrusion")
     )
@@ -503,7 +506,7 @@ def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: BimDataFram
         assert np.linalg.norm(relative - (relative @ axis) * axis) < 1e-6
 
 
-def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: BimDataFrame) -> None:
+def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: pl.DataFrame) -> None:
     frame = unnested(sixty5_lightbim)
     floors = frame.filter(pl.col("role") == "slab")
     box = floors["bbox"].ext.storage().struct.unnest()
@@ -520,7 +523,7 @@ def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: BimDataFrame) 
     walls = frame.filter(pl.col("role") == "wall")
     box = walls["bbox"].ext.storage().struct.unnest()
     meshes = mesh_arrays(
-        sixty5_lightbim.frame.filter(pl.col("lightbim_kind").struct.field("role") == "wall")["mesh"]
+        sixty5_lightbim.filter(pl.col("lightbim_kind").struct.field("role") == "wall")["mesh"]
     )
     for i, (geom, zmin, zmax) in enumerate(
         zip(geometries(walls["lightbim"]), box["zmin"], box["zmax"], strict=True)
@@ -549,16 +552,16 @@ def test_sixty5_structural_surfaces_and_supports(sixty5_lightbim: BimDataFrame) 
 
 
 @pytest.fixture(scope="module")
-def rvt_structure() -> BimDataFrame:
+def rvt_structure() -> pl.DataFrame:
     import bimpolars
 
     model = data.RVT_SPECKLE_STR
     objects = bimpolars.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), model.version_id)
-    bdf = bimpolars.read_speckle(objects, data.fetch_bundle(model.bundle))
-    return simple_features(bdf, lightbim=True)
+    bimdf = bimpolars.read_speckle(objects, data.fetch_bundle(model.bundle))
+    return simple_features(bimdf, lightbim=True)
 
 
-def test_rvt_structure_kinds(rvt_structure: BimDataFrame) -> None:
+def test_rvt_structure_kinds(rvt_structure: pl.DataFrame) -> None:
     frame = unnested(rvt_structure)
     members = frame.filter(pl.col("member").is_not_null())
     kinds = members.group_by("class", "member", "role").len()

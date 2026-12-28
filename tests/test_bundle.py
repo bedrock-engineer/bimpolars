@@ -153,11 +153,11 @@ def test_read_speckle_from_the_bucket_url(
     url = bucket_url(version)
     mine = read_speckle(objects, url)
     theirs = read_speckle(bucket_objects, data.fetch_bundle(version.bundle))
-    assert mine.frame.schema == theirs.frame.schema
+    assert mine.schema == theirs.schema
     assert mine.equals(theirs)
-    assert len(mine.frame) == N_ROWS[which]
-    assert mine.frame["mesh"].is_not_null().sum() == N_MESHES[which]
-    assert mine.frame["id"].str.contains("-instance-").sum() == 0
+    assert len(mine) == N_ROWS[which]
+    assert mine["mesh"].is_not_null().sum() == N_MESHES[which]
+    assert mine["id"].str.contains("-instance-").sum() == 0
 
 
 def test_placed_elements_keep_their_geometry(
@@ -212,10 +212,11 @@ def test_definition_geometry_carries_its_materials(
     # read_speckle falls back on the envelope
     bare = read_speckle(objects)
     full = read_speckle(objects, bucket_url(version))
-    elements = full.frame.filter(pl.col("id").is_in(bare.frame["id"].implode()))
-    assert elements["id"].to_list() == bare.frame["id"].to_list()
-    assert elements["mesh"].equals(bare.frame["mesh"])
-    assert full.frame.filter(pl.col("class") == LEVEL_CLASS).height > 0
+    elements = full.filter(pl.col("id").is_in(bare["id"].implode()))
+    assert elements["id"].to_list() == bare["id"].to_list()
+    # the meshes, not their CRS: the bundle names the model's CRS
+    assert elements["mesh"].ext.storage().equals(bare["mesh"].ext.storage())
+    assert full.filter(pl.col("class") == LEVEL_CLASS).height > 0
 
 
 def test_bundle_model(version: data.SpeckleVersion, which: str) -> None:

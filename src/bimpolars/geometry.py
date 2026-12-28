@@ -1,12 +1,18 @@
-"""The geometry columns of a BimDataFrame: geopolars columns with the CRS in their dtype.
+"""The geometry columns of a BIM DataFrame: geopolars columns with the CRS in their dtype.
 
 geopolars (https://github.com/pola-rs/geopolars) keeps a geometry column in a GeoArrow
 extension dtype whose metadata names the column's CRS, one CRS for every row. bimpolars puts
 the BIM CRS there, also when it is a plain engineering CRS, as compact PROJJSON text
 (``bimpolars.crs.crs_text``): geopolars compares CRSs by their text, so one CRS always gets
-one text. ``bbox``, ``footprint`` and ``lightbim`` are in the BIM CRS
-(``BIM_CRS_COLUMNS``); ``geog`` is in OGC:CRS84h. ``mesh``, ``native_geom`` and ``elevation``
-have no geopolars type and are in the BIM CRS of the others.
+one text. ``bbox``, ``footprint``, ``lightbim`` and ``mesh`` are in the BIM CRS
+(``BIM_CRS_COLUMNS``); ``geog`` is in OGC:CRS84h. ``native_geom`` and ``elevation`` have no
+type of their own and are in the BIM CRS of the others.
+
+``mesh`` is no geopolars type: geopolars has no mesh. It is ``Mesh``, an Arrow extension type
+that bimpolars registers with polars the way geopolars registers its own, named
+``bimpolars.mesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
+storage, ``MESH_DTYPE``, mirrors a glTF mesh placed by one node: a ``matrix`` from the mesh's
+own coordinates into the CRS, and glTF primitives with float32 positions.
 """
 
 from __future__ import annotations
@@ -36,7 +42,91 @@ one column, which no native geopolars type holds."""
 GEOG_COLUMN = "geog"
 """The footprints in OGC:CRS84h, a ``geopolars.MultiPolygonXYZ`` (``bimpolars.with_geog``)."""
 
-BIM_CRS_COLUMNS: tuple[str, ...] = (BBOX_COLUMN, FOOTPRINT_COLUMN, LIGHTBIM_COLUMN)
+MESH_COLUMN = "mesh"
+"""The triangle mesh of each element, a ``Mesh``."""
+
+MATERIAL_DTYPE = pl.Struct(
+    {
+        "name": pl.String,
+        "base_color": pl.Array(pl.Float32, 4),
+        "metallic": pl.Float32,
+        "roughness": pl.Float32,
+        "double_sided": pl.Boolean,
+    }
+)
+"""The material of a mesh primitive: a subset of a glTF ``material``.
+
+``name`` is the source's name for the style (null for faces without one) and ``base_color``
+the glTF ``pbrMetallicRoughness.baseColorFactor``: linear RGBA, each 0..1. Sources give
+colours in sRGB (an IFC surface style, a Speckle ``RenderMaterial``); the readers convert
+them, so a viewer that follows glTF draws the colour the authoring tool showed. ``metallic``,
+``roughness`` and ``double_sided`` are glTF's ``metallicFactor``, ``roughnessFactor`` and
+``doubleSided``; null where the source does not say, which a glb export fills with its own
+defaults.
+"""
+
+PRIMITIVE_DTYPE = pl.Struct(
+    {
+        "positions": pl.List(pl.Array(pl.Float32, 3)),
+        "normals": pl.List(pl.Array(pl.Float32, 3)),
+        "indices": pl.List(pl.UInt32),
+        "material": MATERIAL_DTYPE,
+    }
+)
+"""One glTF primitive of a mesh: triangles of one material.
+
+``positions`` is glTF's ``POSITION``: float32 x, y, z in the mesh's own coordinates, metres
+with y up, as glTF has them. ``normals`` is ``NORMAL``, one per position, null when the source
+gives none. ``indices`` holds three indices into ``positions`` per triangle (glTF mode
+triangles).
+"""
+
+MESH_DTYPE = pl.Struct({"matrix": pl.Array(pl.Float64, 16), "primitives": pl.List(PRIMITIVE_DTYPE)})
+"""The storage of the ``mesh`` column: a glTF mesh and the node that places it.
+
+``matrix`` is a glTF ``node.matrix``: 16 numbers, column-major, from the mesh's own
+coordinates (metres, y up) into the column's CRS, in its unit and with z up. It is Float64, so
+the large translation of a georeferenced model stays exact while the positions stay small and
+float32: the relative-to-centre step of glTF and 3D Tiles. Apply it as ``M @ (x, y, z, 1)``
+with ``M = np.asarray(matrix).reshape(4, 4).T``, or use ``bimpolars.mesh.mesh_arrays``, which
+gives every vertex in the CRS. A row is one flat node: its matrix goes straight into the CRS,
+so a filtered or joined frame keeps every element in place.
+"""
+
+MESH_EXTENSION = "bimpolars.mesh"
+"""The Arrow extension name of ``Mesh``, as Parquet and Arrow store it."""
+
+
+class Mesh(pl.datatypes.BaseExtension):
+    """The dtype of a ``mesh`` column: ``MESH_DTYPE`` with the CRS its matrices map into.
+
+    An Arrow extension type, registered with polars as ``MESH_EXTENSION`` when bimpolars is
+    imported, with GeoArrow-style metadata ``{"crs": <PROJJSON>}`` like a geopolars column. The
+    CRS survives every polars operation and a Parquet round trip, and ``polars.concat`` refuses
+    meshes in different CRSs, as it does geopolars columns. Read the fields through the storage:
+    ``pl.col("mesh").ext.storage().struct.field("matrix")``.
+
+    Args:
+        crs (str | None): The CRS text (``bimpolars.crs.crs_text``), or None for no CRS.
+    """
+
+    def __init__(self, *, crs: str | None = None) -> None:
+        super().__init__(name=MESH_EXTENSION, storage=MESH_DTYPE, metadata=_crs_metadata(crs))
+
+
+def _crs_metadata(crs: str | None) -> str | None:
+    """The extension metadata that names a CRS, as one text per CRS."""
+    if crs is None:
+        return None
+    # PROJJSON goes in as the object it is, as geopolars writes it; the text of crs_text is
+    # compact and ordered, so one CRS always gives one metadata text
+    value = json.loads(crs) if crs.startswith("{") else crs
+    return json.dumps({"crs": value}, separators=(",", ":"))
+
+
+pl.register_extension_type(MESH_EXTENSION, Mesh)
+
+BIM_CRS_COLUMNS: tuple[str, ...] = (BBOX_COLUMN, FOOTPRINT_COLUMN, LIGHTBIM_COLUMN, MESH_COLUMN)
 """The geometry columns in the BIM CRS; their dtypes carry it."""
 
 GEOMETRY_TYPES: dict[str, Any] = {
@@ -44,8 +134,9 @@ GEOMETRY_TYPES: dict[str, Any] = {
     FOOTPRINT_COLUMN: geo.MultiPolygonXYZ,
     LIGHTBIM_COLUMN: geo.Wkb,
     GEOG_COLUMN: geo.MultiPolygonXYZ,
+    MESH_COLUMN: Mesh,
 }
-"""The geopolars type of each geometry column."""
+"""The type of each geometry column: a geopolars type, or ``Mesh``."""
 
 GEOG_CRS = crs_text(CRS84H)
 """The CRS text of ``geog``: OGC:CRS84h as ``bimpolars.crs.CRS84H`` writes it out."""
@@ -99,8 +190,8 @@ def crs_label(dtype: pl.DataType | None) -> str | None:
 
 
 def is_geometry(dtype: pl.DataType | None) -> bool:
-    """Whether a dtype is a geopolars geometry, box or encoded geometry."""
-    return isinstance(dtype, (geo.datatypes.GeoArrowType, geo.BoxType, geo.Wkb))
+    """Whether a dtype is a geopolars geometry, box or encoded geometry, or a ``Mesh``."""
+    return isinstance(dtype, (geo.datatypes.GeoArrowType, geo.BoxType, geo.Wkb, Mesh))
 
 
 def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
@@ -129,6 +220,13 @@ def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
     if isinstance(dtype, pl.datatypes.BaseExtension):
         expression = expression.ext.storage()
         dtype = dtype.ext_storage()
+    if column == MESH_COLUMN:
+        if dtype != MESH_DTYPE:
+            raise TypeError(
+                f"the {column} column must be a bimpolars.Mesh or bimpolars.MESH_DTYPE, not "
+                f"{dtype}; a mesh of an older layout comes back from bimpolars.read_parquet"
+            )
+        return expression.ext.to(target).alias(column)
     if column == BBOX_COLUMN:
         if dtype != target.ext_storage():  # type: ignore[attr-defined]
             raise TypeError(f"the {column} column must be a geopolars {name}, not {dtype}")
@@ -255,8 +353,8 @@ def as_wkb(frame: pl.DataFrame) -> pl.DataFrame:
     """The frame with its geometry columns as plain polars columns: WKB and the ``bbox`` Struct.
 
     For the code that works on coordinates with shapely and numpy: ``footprint``, ``lightbim``
-    and ``geog`` become ISO WKB in ``Binary`` columns and ``bbox`` its six-field Struct, all
-    without their CRS. ``labelled`` turns them back.
+    and ``geog`` become ISO WKB in ``Binary`` columns, ``bbox`` its six-field Struct and
+    ``mesh`` its ``MESH_DTYPE`` Struct, all without their CRS. ``labelled`` turns them back.
 
     Args:
         frame (pl.DataFrame): A frame with geopolars geometry columns.

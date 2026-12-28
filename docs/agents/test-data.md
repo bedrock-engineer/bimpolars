@@ -24,10 +24,11 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   `to_crs` to EPSG:7415 takes 0.2 s and puts the model within 100 m of the origin between NAP
   -11.8 and +75.3 m, the 146 pile heads (tip + Depth along the extrusion, as in
   `sixty5_piles.py`) within 0.2 mm in plan of the centre of their moved `bbox` and at its
-  `zmax`. glTF: the 1363 element rows that are not openings hold 89,740 vertices, 177,130
-  faces and 12 distinct `(name, rgba)` styles, so `element_meshes_glb` writes 12 primitives
-  with 531,390 flat-shaded vertices (12.8 MB, 0.6 s; 89,740 vertices and 3.2 MB with
-  `normals=False`).
+  `zmax`. glTF: the 1363 element rows that are not openings hold 90,026 vertices (one set per
+  primitive since #62), 177,130 faces and 12 distinct `(name, base_color)` materials, so
+  `element_meshes_glb` writes 12 primitives with 531,390 flat-shaded vertices (12.8 MB,
+  0.1 s; 90,026 vertices and 3.2 MB with `normals=False`). The 2647 meshes hold 1211
+  distinct primitives (read in ~10 s).
   `native_geom`: 2651 sweeps on 2630 rows (beams 350 of 354, columns 379 of 387 through mapped
   items, walls 296 of 296 + 0 of the 3 brep IfcWalls, slabs 69 of 70, footings 105 of 106 with
   106 sweeps, piles 146, openings 1284, the origin proxy 21); 31 clipped (11 beams, 20 walls).
@@ -50,11 +51,14 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   sweeps on 2681 rows (all 948 IfcWallStandardCase, 1143 of 4147 IfcCovering; the 6478
   IfcWall are breps), 1 MB, 12 s of the read; the predefined types 1.3 s. Select the
   columns you need before filtering such a frame (the layout of `properties`:
-  [frame.md](frame.md)). Footprints take 40 s once `properties` is dropped: 15,697
-  `Polygon Z`, 1063 `MultiPolygon Z`, 3 empty (two 2-triangle railings and a stair landing).
-  The sliver rule of `plan_outline` (triangles under 1e-9 of the extent squared are left
-  out) decides 25 of these: without it GEOS's robustness fallback leaves hairline gaps in
-  24 door and furniture outlines, and the Jordahl console's two parts become one Polygon.
+  [frame.md](frame.md)). Footprints take 40 s once `properties` is dropped: 15,896
+  `Polygon Z`, 861 `MultiPolygon Z`, 3 empty (two 2-triangle railings and a stair landing).
+  Before #64 rounded positions to 0.01 mm it was 1063 `MultiPolygon Z`: 214 of them had
+  parts apart by hairline gaps under 1 um (208 window frames); now 1 has, and 77 have parts
+  that touch at a point. No outline moved by more than a hairline: their difference holds
+  nothing 0.1 mm wide. The sliver rule of `plan_outline` (triangles under 1e-9 of the
+  extent squared are left out) still matters: without it 739 outlines change by hairlines
+  (at most 0.6 mm2), one window splits in two and one comes out invalid (nested shells).
 - `rvt-advanced-sample-arch.ifc`: 5696 elements, 5 storeys; 5734 rows (30 ports with a null
   `container`, 8 spatial), extent x -107,474..211,591, y -53,399..98,364, z -1829..12,485 mm
   in shared coordinates (the survey point), 49 s to read.

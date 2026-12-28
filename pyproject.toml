@@ -1,8 +1,8 @@
 [project]
 name = "bimpolars"
-dynamic = ["version"]
+version = "0.1.0"
+dynamic = ["readme"]
 description = "Building Information Models in polars DataFrames with geometry columns"
-readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Joost Gevaert", email = "dev@joost.engineer" }]
@@ -24,39 +24,68 @@ classifiers = [
 
 [project.optional-dependencies]
 ifc = ["ifcopenshell>=0.9.0"]
-speckle = [
-    "specklepy[bundle]==2026.9.1",
-]
+# bimpolars._bundle calls two private functions of specklepy's bundle module, unchanged from
+# 2026.9.1 to 2026.9.4: allow the 2026.9 releases only
+speckle = ["specklepy[bundle]>=2026.9.1,<2026.10"]
 
 [project.urls]
+Documentation = "https://bedrock-engineer.github.io/bimpolars/"
 Repository = "https://github.com/bedrock-engineer/bimpolars"
 Issues = "https://github.com/bedrock-engineer/bimpolars/issues"
 
 [dependency-groups]
 dev = [
+    # both extras, so the tests read IFC files and Speckle bundles
+    "bimpolars[ifc,speckle]",
     "duckdb>=1.1",
     "geopandas>=1.0",
-    "ifcopenshell>=0.9.0",
     "marimo>=0.25",
     "mypy>=1.14",
     "narwhals>=2.0",
     "pyarrow>=16",
     "pytest>=8.3",
     "ruff>=0.9",
-    "specklepy[bundle]==2026.9.1",
+    "taskipy>=1.14",
     "trimesh>=4.0",
     "types-shapely>=2.0",
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
 
-[tool.hatch.version]
-path = "src/bimpolars/__init__.py"
+# PyPI shows the README without the repository: there, its relative images point to the files
+# on GitHub and its relative links to GitHub's pages of them
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src|srcset)="(?!https?://)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/bedrock-engineer/bimpolars/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#|mailto:)([^)]+)\)'
+replacement = '](https://github.com/bedrock-engineer/bimpolars/blob/main/\1)'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bimpolars"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/.github", "/AGENTS.md", "/docs", "/examples", "/scripts", "/uv.lock"]
+
+# One command per verb. On Windows taskipy runs a task in cmd.exe, so each stays one command
+# and the release's steps live in scripts/release.py.
+[tool.taskipy.tasks]
+test = "pytest"
+lint = "ruff check"
+format = "ruff format"
+typecheck = "mypy"
+pre_build = "task typecheck"
+build = "uv build"
+release = "python scripts/release.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

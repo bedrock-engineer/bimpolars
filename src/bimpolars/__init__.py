@@ -1,14 +1,12 @@
 """Building Information Models in polars DataFrames with geometry columns.
 
-A ``BimDataFrame`` holds one BIM model: a geopolars DataFrame with one row per element, whose
-geometry columns carry the BIM CRS in their dtypes, as PROJJSON text, read as a
-``pyproj.CRS``. Polars and geopolars work on it directly, and ``concat`` stacks models in one
-CRS.
-``read_ifc`` fills it from
-an IFC file and ``read_speckle`` from the v3 objects of a Speckle version
-(``version_objects``), ``simple_features`` adds the plan footprint of every element,
-``element_meshes_glb`` writes the meshes as glTF, and ``read_parquet`` reads a model
-back from the (Geo)Parquet that ``BimDataFrame.write_parquet`` wrote.
+A BIM DataFrame holds building elements: a polars DataFrame with one row per element and an
+id, whose geometry columns carry one CRS, the BIM CRS, in their dtypes, as PROJJSON text.
+``bim_crs`` reads it as a ``pyproj.CRS``. Polars and geopolars work on the frame directly, and
+``concat`` stacks models in one CRS. ``read_ifc`` fills one from an IFC file and
+``read_speckle`` from the v3 objects of a Speckle version (``version_objects``),
+``simple_features`` adds the plan footprint of every element, ``element_meshes_glb`` writes
+the meshes as glTF, and ``write_parquet`` and ``read_parquet`` keep a model in (Geo)Parquet.
 ``georeferenced_bim_crs``, ``set_crs``, ``to_crs`` and ``with_geog`` (from
 ``bimpolars.geobim``) georeference a model, and ``bimpolars.data`` fetches the test
 models.
@@ -17,6 +15,7 @@ models.
 when ``read_ifc`` is first looked up, so the rest of the package works without it.
 """
 
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any
 
 from bimpolars import data
@@ -24,13 +23,16 @@ from bimpolars.crs import CRSLike, LinearUnit, engineering_crs
 from bimpolars.features import FEATURE_COLUMNS, FOOTPRINT_DTYPE, plan_outline, simple_features
 from bimpolars.frame import (
     BBOX_DTYPE,
+    MATERIAL_DTYPE,
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
-    STYLE_DTYPE,
+    PRIMITIVE_DTYPE,
     SWEEP_DTYPE,
-    BimDataFrame,
+    Mesh,
+    bim_crs,
     concat,
     read_parquet,
+    write_parquet,
 )
 from bimpolars.geobim import (
     affine_transformation,
@@ -48,21 +50,24 @@ from bimpolars.speckle import read_speckle, version_objects
 if TYPE_CHECKING:
     from bimpolars.ifc import read_ifc
 
-__version__ = "0.1.0"
+__version__ = version("bimpolars")
+"""The installed version: pyproject.toml holds it, ``uv run task release`` bumps it."""
 
 __all__ = [
     "BBOX_DTYPE",
     "FEATURE_COLUMNS",
     "FOOTPRINT_DTYPE",
     "LIGHTBIM_COLUMNS",
+    "MATERIAL_DTYPE",
     "MESH_DTYPE",
     "NATIVE_GEOM_DTYPE",
-    "STYLE_DTYPE",
+    "PRIMITIVE_DTYPE",
     "SWEEP_DTYPE",
-    "BimDataFrame",
     "CRSLike",
     "LinearUnit",
+    "Mesh",
     "affine_transformation",
+    "bim_crs",
     "concat",
     "data",
     "element_meshes_glb",
@@ -80,6 +85,7 @@ __all__ = [
     "triangles_glb",
     "version_objects",
     "with_geog",
+    "write_parquet",
 ]
 
 

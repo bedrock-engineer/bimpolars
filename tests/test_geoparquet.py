@@ -10,9 +10,9 @@ import pyproj
 import pytest
 import shapely
 
-from bimpolars import BimDataFrame, read_parquet, simple_features
+from bimpolars import bim_crs, read_parquet, simple_features, write_parquet
 from bimpolars.crs import CRS84H
-from bimpolars.frame import METADATA_KEY
+from bimpolars.frame import METADATA_KEY, bim_projjson
 from bimpolars.geometry import GEOG_CRS, crs_label, from_geometries
 from bimpolars.geoparquet import (
     GEO_METADATA_KEY,
@@ -25,7 +25,7 @@ from tests.synthetic import SPATIAL, box, model
 
 
 @pytest.fixture
-def small() -> BimDataFrame:
+def small() -> pl.DataFrame:
     column = {"id": "column", "class": "IfcColumn", "container": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     slab = {"id": "slab", "class": "IfcSlab", "container": "storey"}
@@ -33,12 +33,12 @@ def small() -> BimDataFrame:
     return simple_features(model([*SPATIAL, column, slab]))
 
 
-def test_a_frame_without_geometry_has_no_geo_metadata(small: BimDataFrame) -> None:
-    assert geo_metadata(small.frame.drop("footprint")) is None
+def test_a_frame_without_geometry_has_no_geo_metadata(small: pl.DataFrame) -> None:
+    assert geo_metadata(small.drop("footprint")) is None
 
 
-def test_geo_metadata(small: BimDataFrame) -> None:
-    geo = geo_metadata(small.frame)
+def test_geo_metadata(small: pl.DataFrame) -> None:
+    geo = geo_metadata(small)
     assert geo is not None
     assert geo["version"] == GEOPARQUET_VERSION
     assert geo["primary_column"] == "footprint"
@@ -46,7 +46,7 @@ def test_geo_metadata(small: BimDataFrame) -> None:
     column = geo["columns"]["footprint"]
     assert column["encoding"] == "WKB"
     assert column["geometry_types"] == ["MultiPolygon Z"]
-    assert column["crs"] == small.projjson
+    assert column["crs"] == bim_projjson(small)
     assert column["bbox"] == [-1000.0, -1000.0, 1000.0, 1000.0]
     assert column["covering"] == {
         "bbox": {
@@ -66,12 +66,12 @@ def lon_lat_square(lon: float, lat: float, z: float, size: float = 1e-5) -> shap
 
 
 def with_geog_column(
-    small: BimDataFrame, geometries: list[shapely.Geometry | None]
+    small: pl.DataFrame, geometries: list[shapely.Geometry | None]
 ) -> pl.DataFrame:
-    return small.frame.with_columns(from_geometries("geog", geometries, GEOG_CRS))
+    return small.with_columns(from_geometries("geog", geometries, GEOG_CRS))
 
 
-def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path: Path) -> None:
+def test_geog_is_the_primary_column_in_its_own_crs(small: pl.DataFrame, tmp_path: Path) -> None:
     """A geog column (bimpolars.geobim.with_geog) comes first, in OGC:CRS84h, with the bounds
     of its own coordinates and without the model-CRS bbox as its covering."""
     assert GEOMETRY_COLUMNS == ("geog", "footprint", "lightbim")
@@ -95,7 +95,7 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path
     assert geog["bbox"] == pytest.approx([5.46, 51.44, 5.47001, 51.45001])
     assert "covering" not in geog
     footprint = geo["columns"]["footprint"]
-    assert footprint["crs"] == small.projjson
+    assert footprint["crs"] == bim_projjson(small)
     assert footprint["bbox"] == [-1000.0, -1000.0, 1000.0, 1000.0]
     assert footprint["covering"]["bbox"]["xmin"] == ["bbox", "xmin"]
     json.dumps(geo)
@@ -117,36 +117,36 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: BimDataFrame, tmp_path
     assert alone is not None and list(alone["columns"]) == ["geog"]
 
     # Written, read back, and read by geopandas with geog as the active geometry
-    bdf = small.with_frame(frame)
+    bimdf = frame
     path = tmp_path / "geog.parquet"
-    bdf.write_parquet(path)
+    write_parquet(bimdf, path)
     assert json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY]) == geo
-    assert read_parquet(path).equals(bdf)
+    assert read_parquet(path).equals(bimdf)
     geopandas = pytest.importorskip("geopandas")
     gdf = geopandas.read_parquet(path)
     assert gdf.geometry.name == "geog"
     assert gdf.crs == pyproj.CRS("OGC:CRS84h")
-    assert gdf["footprint"].crs == small.crs
+    assert gdf["footprint"].crs == bim_crs(small)
     assert gdf.geometry.dropna().has_z.all()
     assert list(gdf.geometry.dropna().bounds.iloc[0]) == pytest.approx(
         [5.46, 51.44, 5.46001, 51.44001]
     )
 
 
-def test_geo_metadata_without_a_bbox_column(small: BimDataFrame) -> None:
-    geo = geo_metadata(small.frame.drop("bbox"))
+def test_geo_metadata_without_a_bbox_column(small: pl.DataFrame) -> None:
+    geo = geo_metadata(small.drop("bbox"))
     assert geo is not None
     column = geo["columns"]["footprint"]
     assert "covering" not in column
     assert column["bbox"] == [-1000.0, -1000.0, 1000.0, 1000.0]  # of its own coordinates
-    renamed = small.frame.with_columns(
+    renamed = small.with_columns(
         pl.col("bbox").ext.storage().struct.rename_fields(["a", "b", "c", "d", "e", "f"])
     )
     geo = geo_metadata(renamed)
     assert geo is not None
     assert "covering" not in geo["columns"]["footprint"]
     with pytest.raises(TypeError, match="geopolars geometry"):
-        geo_metadata(small.frame.with_columns(footprint=pl.lit("POLYGON EMPTY")))
+        geo_metadata(small.with_columns(footprint=pl.lit("POLYGON EMPTY")))
 
 
 def test_wkb_geometry_types() -> None:
@@ -178,46 +178,49 @@ def test_extended_wkb_is_refused() -> None:
     assert _wkb_geometry_types(pl.Series([plain], dtype=pl.Binary)) == ["Polygon"]
 
 
-def test_write_parquet_writes_geoparquet(small: BimDataFrame, tmp_path: Path) -> None:
+def test_write_parquet_writes_geoparquet(small: pl.DataFrame, tmp_path: Path) -> None:
     path = tmp_path / "small.parquet"
-    small.write_parquet(path)
+    write_parquet(small, path)
     metadata = pl.read_parquet_metadata(path)
-    assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small.frame)
-    assert json.loads(metadata[METADATA_KEY]) == {"version": 3}
+    assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small)
+    assert json.loads(metadata[METADATA_KEY]) == {
+        "version": 4,
+        "columns": {"mesh": {"crs": bim_projjson(small)}},
+    }
     back = read_parquet(path)
     assert back.equals(small)
-    assert back.frame.schema == small.frame.schema
+    assert back.schema == small.schema
     plain = tmp_path / "plain.parquet"
-    small.with_frame(small.frame.drop("footprint", "footprint_ref")).write_parquet(plain)
+    write_parquet(small.drop("footprint", "footprint_ref"), plain)
     assert GEO_METADATA_KEY not in pl.read_parquet_metadata(plain)
 
 
-def test_wkb_is_a_byte_array_column(small: BimDataFrame, tmp_path: Path) -> None:
+def test_wkb_is_a_byte_array_column(small: pl.DataFrame, tmp_path: Path) -> None:
     pq = pytest.importorskip("pyarrow.parquet")
     path = tmp_path / "small.parquet"
-    small.write_parquet(path)
+    write_parquet(small, path)
     schema = pq.read_schema(path)
     assert str(schema.field("footprint").type) in ("binary", "large_binary")
     assert GEO_METADATA_KEY.encode() in pq.read_metadata(path).metadata
 
 
 def test_geopandas_reads_the_crs_and_the_bbox_covering(
-    sixty5_structural_features: BimDataFrame, tmp_path: Path
+    sixty5_structural_features: pl.DataFrame, tmp_path: Path
 ) -> None:
     geopandas = pytest.importorskip("geopandas")
     path = tmp_path / "sixty5.parquet"
-    sixty5_structural_features.write_parquet(path)
+    write_parquet(sixty5_structural_features, path)
     columns = ["id", "class", "footprint_ref", "footprint", "bbox"]
     gdf = geopandas.read_parquet(path, columns=columns)
     assert len(gdf) == 2687
     assert gdf.geometry.name == "footprint"
-    assert gdf.crs == sixty5_structural_features.crs
+    assert gdf.crs == bim_crs(sixty5_structural_features)
     assert gdf.crs.axis_info[0].unit_name == "millimetre"
     assert gdf.geometry.isna().sum() == 40
     assert gdf.geometry.dropna().has_z.all()
     assert set(gdf.geometry.dropna().geom_type) == {"MultiPolygon"}
     # The bbox covering: a window of 5 m around a column of the first storey
-    frame = sixty5_structural_features.frame
+    frame = sixty5_structural_features
     column = frame.filter(pl.col("class") == "IfcColumn").row(0, named=True)["bbox"]
     window = (
         column["xmin"] - 5000,
@@ -239,7 +242,7 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
 
 
 def test_duckdb_spatial_reads_the_footprints(
-    sixty5_structural_features: BimDataFrame, tmp_path: Path
+    sixty5_structural_features: pl.DataFrame, tmp_path: Path
 ) -> None:
     duckdb = pytest.importorskip("duckdb")
     connection = duckdb.connect()
@@ -249,7 +252,7 @@ def test_duckdb_spatial_reads_the_footprints(
     except duckdb.Error as error:  # the extension repository is not reachable everywhere
         pytest.skip(f"DuckDB spatial extension unavailable: {error}")
     path = tmp_path / "sixty5.parquet"
-    sixty5_structural_features.write_parquet(path)
+    write_parquet(sixty5_structural_features, path)
     source = f"read_parquet('{path.as_posix()}')"
     types = connection.execute(
         f"SELECT ST_GeometryType(footprint) AS type, count(*) AS n FROM {source} "
