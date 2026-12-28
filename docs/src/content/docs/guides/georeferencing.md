@@ -1,4 +1,7 @@
-# Georeferencing
+---
+title: Georeferencing
+description: Place a model on earth, and move it to a map CRS or to longitude and latitude.
+---
 
 The georeferencing functions live in `bimpolars.geobim` and on the package itself. A model from
 a reader sits in its own coordinates; georeferencing says where that is on earth:

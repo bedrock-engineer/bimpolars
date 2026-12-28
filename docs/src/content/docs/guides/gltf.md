@@ -1,4 +1,7 @@
-# glTF
+---
+title: glTF
+description: Write the meshes as glTF for CesiumJS, three.js and Blender.
+---
 
 `element_meshes_glb` writes the meshes as [binary glTF 2.0](https://registry.khronos.org/glTF/)
 (`.glb`), the format CesiumJS, three.js, Blender and most 3D viewers load:

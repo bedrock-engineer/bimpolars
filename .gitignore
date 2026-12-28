@@ -9,5 +9,9 @@ build/
 .pytest_cache/
 .ruff_cache/
 
+# Docs site (docs/)
+node_modules/
+.astro/
+
 # marimo
 __marimo__/
