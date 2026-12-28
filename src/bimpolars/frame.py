@@ -1,4 +1,4 @@
-"""BimDataFrames: polars DataFrames of building elements, the BIM CRS in their geometry dtypes."""
+"""BIM DataFrames: polars DataFrames of building elements, one BIM CRS in their geometry dtypes."""
 
 from __future__ import annotations
 
@@ -115,9 +115,9 @@ ConcatMethod = Literal["vertical", "vertical_relaxed", "diagonal", "diagonal_rel
 
 
 def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
-    """The BIM CRS of a BimDataFrame, like ``GeoDataFrame.crs``.
+    """The BIM CRS of a DataFrame, like ``GeoDataFrame.crs``.
 
-    A BimDataFrame is a polars DataFrame of building elements, one per row, whose geometry
+    A BIM DataFrame is a polars DataFrame of building elements, one per row, whose geometry
     columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``geopolars.BoxXYZ``),
     ``mesh`` (a ``bimpolars.Mesh``), and ``footprint`` and ``lightbim`` once
     ``bimpolars.simple_features`` added them. The columns the readers fill are listed in
@@ -127,7 +127,7 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
     an empty frame included. Every bimpolars function checks its frame the way this one does.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame.
+        bimdf (pl.DataFrame): A BIM DataFrame.
 
     Returns:
         pyproj.CRS: The CRS its geometry dtypes name.
@@ -142,7 +142,7 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
 
 
 def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: Any) -> None:
-    """Writes a BimDataFrame to (Geo)Parquet, the CRS of every geometry column included.
+    """Writes a DataFrame to (Geo)Parquet, the CRS of every geometry column included.
 
     polars' own ``write_parquet`` keeps every dtype and its CRS too, so ``read_parquet`` and
     polars read either file back; this one also writes the metadata that other readers need.
@@ -166,7 +166,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
     polars' own GeoParquet writer (``POLARS_GEOPARQUET_WRITE``) off.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame.
+        bimdf (pl.DataFrame): A BIM DataFrame.
         file (str | Path | IO[bytes]): Where to write: a path or a binary file object.
         **kwargs (Any): Passed on to ``polars.DataFrame.write_parquet``. A ``metadata`` dict is
             written too, except that its ``METADATA_KEY`` entry is replaced by the one
@@ -191,7 +191,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
 
 
 def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
-    """Reads a BimDataFrame from a Parquet file that ``write_parquet`` or polars wrote.
+    """Reads a DataFrame from a Parquet file that ``write_parquet`` or polars wrote.
 
     A file of layout 3 or 4 has the CRS in the dtypes of its geometry columns, which also
     holds for one that polars wrote. A file of layout 2 has a ``bim_crs`` column, and one of
@@ -203,7 +203,7 @@ def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
         source (str | Path | IO[bytes]): The path or binary file object to read.
 
     Returns:
-        pl.DataFrame: The BimDataFrame, its geometry columns as geopolars columns.
+        pl.DataFrame: The DataFrame, its geometry columns as geopolars columns.
 
     Raises:
         ValueError: If its metadata has a layout this version does not read.
@@ -244,7 +244,7 @@ def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
 
 
 def concat(bimdfs: Iterable[pl.DataFrame], *, how: ConcatMethod = "vertical") -> pl.DataFrame:
-    """Stacks BimDataFrames in one BIM CRS into one, like ``pl.concat``.
+    """Stacks DataFrames in one BIM CRS into one, like ``pl.concat``.
 
     A geopolars column has one CRS, so the models must share theirs. ``pl.concat`` stacks
     models whose dtypes hold the same CRS text; this one also stacks models whose CRSs pyproj
@@ -253,7 +253,7 @@ def concat(bimdfs: Iterable[pl.DataFrame], *, how: ConcatMethod = "vertical") ->
     with ``bimpolars.set_crs``.
 
     Args:
-        bimdfs (Iterable[pl.DataFrame]): The models, each a BimDataFrame.
+        bimdfs (Iterable[pl.DataFrame]): The models, each a BIM DataFrame.
         how (ConcatMethod): How the columns line up, as for ``pl.concat``: ``"vertical"`` needs the
             same columns, ``"diagonal"`` fills the missing ones with nulls, and the ``_relaxed``
             variants cast to a common dtype.
@@ -269,7 +269,7 @@ def concat(bimdfs: Iterable[pl.DataFrame], *, how: ConcatMethod = "vertical") ->
     """
     models = list(bimdfs)
     if not models:
-        raise ValueError("concat needs at least one BimDataFrame")
+        raise ValueError("concat needs at least one DataFrame")
     texts = [bim_crs_text(model) for model in models]
     text = texts[0]
     for other in texts[1:]:
@@ -304,7 +304,7 @@ def with_bim_crs(frame: pl.DataFrame, crs: str) -> pl.DataFrame:
 
 
 def model_frame(frame: pl.DataFrame, crs: CRSLike | None = None) -> pl.DataFrame:
-    """A frame as a BimDataFrame, its geometry columns labelled with one BIM CRS.
+    """A frame as a BIM DataFrame, its geometry columns labelled with one BIM CRS.
 
     For the readers, which build ``mesh`` and ``bbox`` as plain Structs and give the CRS, and
     for Parquet files of every layout: layout 2 has the CRS in a ``bim_crs`` column, layout 1
@@ -316,7 +316,7 @@ def model_frame(frame: pl.DataFrame, crs: CRSLike | None = None) -> pl.DataFrame
         crs (CRSLike | None): The BIM CRS for the geometry columns that name none.
 
     Returns:
-        pl.DataFrame: The BimDataFrame.
+        pl.DataFrame: The BIM DataFrame.
 
     Raises:
         ValueError: If no geometry column names a CRS and ``crs`` is not given.
@@ -331,7 +331,7 @@ def model_frame(frame: pl.DataFrame, crs: CRSLike | None = None) -> pl.DataFrame
     present = [column for column in BIM_CRS_COLUMNS if column in frame.columns]
     if not present:
         raise ValueError(
-            "a BimDataFrame keeps its BIM CRS in the dtype of its bbox, footprint, lightbim or "
+            "a BIM DataFrame keeps its BIM CRS in the dtype of its bbox, footprint, lightbim or "
             "mesh column, and the frame has none of them"
         )
     labels = {column: crs_label(frame.schema[column]) for column in present}
@@ -351,7 +351,7 @@ def model_frame(frame: pl.DataFrame, crs: CRSLike | None = None) -> pl.DataFrame
             raise ValueError(
                 "the geometry columns of the frame name different CRSs: "
                 + ", ".join(repr(_name(text)) for text in named)
-                + "; a BimDataFrame has one BIM CRS"
+                + "; a BIM DataFrame has one BIM CRS"
             )
     if given is not None and given != target and not _crs_of(given).is_exact_same(target_crs):
         raise ValueError(
@@ -367,10 +367,10 @@ def model_frame(frame: pl.DataFrame, crs: CRSLike | None = None) -> pl.DataFrame
 
 
 def bim_crs_text(bimdf: pl.DataFrame) -> str:
-    """The BIM CRS of a BimDataFrame as the text its geometry dtypes hold; the check of ``bim_crs``.
+    """The BIM CRS of a DataFrame as the text its geometry dtypes hold; the check of ``bim_crs``.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame.
+        bimdf (pl.DataFrame): A BIM DataFrame.
 
     Returns:
         str: The CRS text (``bimpolars.crs.crs_text``) of ``bbox``, ``footprint``, ``lightbim``
@@ -381,7 +381,7 @@ def bim_crs_text(bimdf: pl.DataFrame) -> str:
         ValueError: If those columns are missing, name no CRS or name different ones.
     """
     if not isinstance(bimdf, pl.DataFrame):
-        raise TypeError(f"a BimDataFrame is a polars DataFrame, not {type(bimdf).__name__}")
+        raise TypeError(f"a BIM DataFrame is a polars DataFrame, not {type(bimdf).__name__}")
     labels = {
         column: crs_label(bimdf.schema[column])
         for column in BIM_CRS_COLUMNS
@@ -389,7 +389,7 @@ def bim_crs_text(bimdf: pl.DataFrame) -> str:
     }
     if not labels:
         raise ValueError(
-            "a BimDataFrame keeps its BIM CRS in the dtype of its bbox, footprint, lightbim or "
+            "a BIM DataFrame keeps its BIM CRS in the dtype of its bbox, footprint, lightbim or "
             "mesh column, and the frame has none of them"
         )
     unlabelled = [column for column, text in labels.items() if text is None]
@@ -403,17 +403,17 @@ def bim_crs_text(bimdf: pl.DataFrame) -> str:
         raise ValueError(
             "the geometry columns of the frame name different CRSs: "
             + ", ".join(f"{column} {_name(text)!r}" for column, text in labels.items() if text)
-            + "; a BimDataFrame has one BIM CRS: move them into one with bimpolars.to_crs"
+            + "; a BIM DataFrame has one BIM CRS: move them into one with bimpolars.to_crs"
         )
     text: str = texts[0]  # type: ignore[assignment]
     return text
 
 
 def bim_projjson(bimdf: pl.DataFrame) -> dict[str, Any]:
-    """The BIM CRS of a BimDataFrame as PROJJSON, as its geometry dtypes hold it.
+    """The BIM CRS of a DataFrame as PROJJSON, as its geometry dtypes hold it.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame.
+        bimdf (pl.DataFrame): A BIM DataFrame.
 
     Returns:
         dict[str, Any]: The PROJJSON, parsed from the dtype without a round trip through pyproj.
@@ -439,7 +439,7 @@ def _legacy_crs(column: pl.Series) -> str | None:
         names = ", ".join(repr(_name(text)) for text in texts)
         nulls = f" and {column.null_count()} nulls" if column.null_count() else ""
         raise ValueError(
-            f"the frame's {CRS_COLUMN} column holds {names or 'no CRS'}{nulls}; a BimDataFrame "
+            f"the frame's {CRS_COLUMN} column holds {names or 'no CRS'}{nulls}; a BIM DataFrame "
             f"has one BIM CRS: take the rows of one CRS first, for example with "
             f"group_by({CRS_COLUMN!r})"
         )

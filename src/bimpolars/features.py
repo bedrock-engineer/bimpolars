@@ -1,6 +1,6 @@
 """Simple features of BIM elements: the plan footprint of every mesh, as a geopolars column.
 
-A BimDataFrame fresh from a reader has its geometry as meshes. The GIS side
+A DataFrame fresh from a reader has its geometry as meshes. The GIS side
 of a project wants each element as a simple feature: here its footprint, the outline of the
 mesh in plan, placed flat at the level of the storey the element belongs to. The footprint is a
 ``geopolars.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
@@ -65,7 +65,7 @@ def simple_features(
     dropped, since it was the previous footprint's: run ``with_geog`` again on the result.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame with the ``id``, ``container``,
+        bimdf (pl.DataFrame): A BIM DataFrame with the ``id``, ``container``,
             ``elevation``, ``mesh`` and ``bbox`` columns a reader fills; ``class``, ``properties``
             and ``native_geom`` inform the LightBIM reduction when present.
         lightbim (bool): Whether to add the LightBIM columns.
@@ -73,7 +73,7 @@ def simple_features(
             of the class table and the shape test; see ``bimpolars.lightbim.lightbim_features``.
 
     Returns:
-        pl.DataFrame: The BimDataFrame with the columns appended (and ``geog`` dropped), in the
+        pl.DataFrame: The DataFrame with the columns appended (and ``geog`` dropped), in the
         same CRS.
 
     Raises:

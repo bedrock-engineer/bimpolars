@@ -1,4 +1,4 @@
-"""Reads a Speckle version into a BimDataFrame from its v3 objects, without specklepy.
+"""Reads a Speckle version into a DataFrame from its v3 objects, without specklepy.
 
 A Speckle version is a graph of JSON objects: a root ``Collection`` whose ``__closure`` lists
 every object underneath it, DataObjects with a ``displayValue`` of Meshes, long
@@ -7,7 +7,7 @@ of an ``InstanceDefinitionProxy`` (listed on the root) with a 4x4 transform. Tho
 come from a Speckle server, or from a bundle (the Parquet tables a Revit or IFC file is
 converted to) built into v3 objects with specklepy. ``version_objects`` reads one
 version's objects from a local copy; ``read_speckle`` turns them into a
-BimDataFrame, expanding the instances, and reads the Revit categories,
+DataFrame, expanding the instances, and reads the Revit categories,
 parameters and levels from the version's bundle when one is given. Nothing here needs
 specklepy; ``bimpolars.bundle`` (the ``[speckle]`` extra) does, to build the objects this
 module reads from a bundle on disk.
@@ -193,7 +193,7 @@ def read_speckle(
     *,
     name: str | None = None,
 ) -> pl.DataFrame:
-    """Reads the v3 objects of a Speckle version into a BimDataFrame, one row per element.
+    """Reads the v3 objects of a Speckle version into a DataFrame, one row per element.
 
     The elements are the objects under the root's ``elements`` (through nested collections),
     except the collections themselves and the objects that belong to an instance definition:
@@ -264,7 +264,7 @@ def read_speckle(
             default.
 
     Returns:
-        pl.DataFrame: The model as a BimDataFrame.
+        pl.DataFrame: The model, a BIM DataFrame.
 
     Raises:
         ValueError: If the objects have no root, or name a unit this module does not know.

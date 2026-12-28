@@ -181,7 +181,7 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
     """The LightBIM columns of a frame that has its footprints.
 
     Args:
-        bimdf (pl.DataFrame): A BimDataFrame with ``class``, ``mesh``, ``bbox`` and the
+        bimdf (pl.DataFrame): A BIM DataFrame with ``class``, ``mesh``, ``bbox`` and the
             ``footprint`` of ``bimpolars.simple_features``. ``properties`` and ``native_geom``
             (``bimpolars.NATIVE_GEOM_DTYPE``) are used when present. Keep the ``properties`` sets
             ``attributes`` (the IFC ``PredefinedType``, which the class table keys rafts on: without

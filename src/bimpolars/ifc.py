@@ -1,4 +1,4 @@
-"""Reads an IFC file into a BimDataFrame with ifcopenshell."""
+"""Reads an IFC file into a DataFrame with ifcopenshell."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ _ARC_STEP = math.radians(11.25)
 def read_ifc(
     source: str | os.PathLike[str] | ifcopenshell.file, *, threads: int | None = None
 ) -> pl.DataFrame:
-    """Reads every product of an IFC into a BimDataFrame, one row each.
+    """Reads every product of an IFC into a DataFrame, one row each.
 
     Elements, spatial structure (site, building, storeys, spaces) and positioning elements
     such as grids all get a row; a row without geometry has a null ``mesh`` and ``bbox``.
@@ -90,7 +90,7 @@ def read_ifc(
         threads (int | None): Threads for the tessellation; all CPUs by default.
 
     Returns:
-        pl.DataFrame: The model as a BimDataFrame.
+        pl.DataFrame: The model, a BIM DataFrame.
     """
     model = (
         source if isinstance(source, ifcopenshell.file) else ifcopenshell.open(os.fspath(source))

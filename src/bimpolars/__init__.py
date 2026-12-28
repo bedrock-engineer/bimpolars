@@ -1,6 +1,6 @@
 """Building Information Models in polars DataFrames with geometry columns.
 
-A BimDataFrame holds building elements: a polars DataFrame with one row per element and an
+A BIM DataFrame holds building elements: a polars DataFrame with one row per element and an
 id, whose geometry columns carry one CRS, the BIM CRS, in their dtypes, as PROJJSON text.
 ``bim_crs`` reads it as a ``pyproj.CRS``. Polars and geopolars work on the frame directly, and
 ``concat`` stacks models in one CRS. ``read_ifc`` fills one from an IFC file and

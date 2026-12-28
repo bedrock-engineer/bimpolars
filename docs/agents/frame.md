@@ -1,7 +1,8 @@
 # The frame: rows and columns
 
-A BimDataFrame is a plain polars DataFrame with one row per element (#66 dropped the class
-that wrapped it). Its geometry columns are geopolars dtypes, and `bimpolars.Mesh`, that name
+A BIM DataFrame is a plain polars DataFrame with one row per element (#66 dropped the
+`BimDataFrame` class that wrapped it; joost chose "BIM DataFrame" as the name in words, plain
+"DataFrame" where the rules don't matter). Its geometry columns are geopolars dtypes, and `bimpolars.Mesh`, that name
 the BIM CRS. `src/bimpolars/frame.py` reads it as a `pyproj.CRS` (`bim_crs`, public), as text
 (`bim_crs_text`) and as PROJJSON (`bim_projjson`). The readers fill the columns in
 `MODEL_COLUMNS`; `simple_features` adds the `FEATURE_COLUMNS` ([features.md](features.md)),
@@ -45,7 +46,7 @@ the `geog` column ([geobim.md](geobim.md)).
   `geometry.labelled` / `frame.with_bim_crs` put the types and the CRS back.
 - polars' own `write_parquet` keeps every dtype with its CRS, so `read_parquet` reads such a
   file; `frame.write_parquet` adds the GeoParquet `geo` entry (GDAL, QGIS, DuckDB) and the
-  `bimpolars` entry. marimo shows a BimDataFrame as any polars frame; `geometry.wkt_of`
+  `bimpolars` entry. marimo shows a BIM DataFrame as any polars frame; `geometry.wkt_of`
   still turns a geometry value into WKT for a `format_mapping`.
 - Parquet layout 4: the CRS is in the dtypes, and the `bimpolars` metadata entry
   `{"version": 4, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1

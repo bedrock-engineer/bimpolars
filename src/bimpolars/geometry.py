@@ -1,4 +1,4 @@
-"""The geometry columns of a BimDataFrame: geopolars columns with the CRS in their dtype.
+"""The geometry columns of a BIM DataFrame: geopolars columns with the CRS in their dtype.
 
 geopolars (https://github.com/pola-rs/geopolars) keeps a geometry column in a GeoArrow
 extension dtype whose metadata names the column's CRS, one CRS for every row. bimpolars puts

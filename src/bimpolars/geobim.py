@@ -268,7 +268,7 @@ def set_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         TypeError: If ``bimdf`` is not a polars DataFrame.
     """
     if not isinstance(bimdf, pl.DataFrame):
-        raise TypeError(f"a BimDataFrame is a polars DataFrame, not {type(bimdf).__name__}")
+        raise TypeError(f"a BIM DataFrame is a polars DataFrame, not {type(bimdf).__name__}")
     parsed, projjson = resolve_crs(crs)
     _check_3d(parsed)
     frame = bimdf
@@ -529,7 +529,7 @@ def affine_transformation(
     ``to_crs`` composes it onto a sweep's ``placement`` rather than onto its profile.
 
     Args:
-        bimdf (pl.DataFrame): The model, a BimDataFrame.
+        bimdf (pl.DataFrame): The model, a BIM DataFrame.
         crs (CRSLike): The target CRS, as for ``to_crs``.
 
     Returns:

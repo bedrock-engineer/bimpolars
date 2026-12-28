@@ -2,7 +2,7 @@
 
 A BIM model lives in its own Cartesian coordinates. Until it is georeferenced, that is a plain
 EngineeringCRS (https://proj.org/en/stable/specifications/projjson.html): three axes in the
-model's length unit, without a relation to the earth. A BimDataFrame keeps
+model's length unit, without a relation to the earth. A BIM DataFrame keeps
 its CRS as PROJJSON text (``crs_text``) in the dtypes of its geopolars geometry columns, which
 is what goes into the GeoParquet and glTF metadata; a CRS goes in in any form pyproj reads
 (``CRSLike``).
@@ -145,7 +145,7 @@ def engineering_crs(
         name (str): The CRS name, typically derived from the model's name.
         unit (LinearUnit | CRSLike | pl.DataFrame): The length unit of the axes, as
             ``as_linear_unit`` takes it: a name from ``LINEAR_UNITS``, a ``LinearUnit``, or a CRS or
-            a BimDataFrame whose unit it copies.
+            a BIM DataFrame whose unit it copies.
         datum (str): The name of the engineering datum: what the origin is anchored to.
 
     Returns:
@@ -174,7 +174,7 @@ def as_linear_unit(unit: LinearUnit | CRSLike | pl.DataFrame) -> LinearUnit:
 
     Args:
         unit (LinearUnit | CRSLike | pl.DataFrame): A name from ``LINEAR_UNITS``, a ``LinearUnit``
-            for any other unit, or a CRS in any form or a BimDataFrame, whose first axis gives the
+            for any other unit, or a CRS in any form or a BIM DataFrame, whose first axis gives the
             unit.
 
     Returns:
@@ -195,7 +195,7 @@ def as_linear_unit(unit: LinearUnit | CRSLike | pl.DataFrame) -> LinearUnit:
             raise
     known = ", ".join(LINEAR_UNITS)
     raise ValueError(
-        f"unknown unit {unit!r}; pass a LinearUnit, a CRS, a BimDataFrame or one of {known}"
+        f"unknown unit {unit!r}; pass a LinearUnit, a CRS, a DataFrame or one of {known}"
     )
 
 
@@ -219,7 +219,7 @@ def _linear_unit(crs: CRSLike | pl.DataFrame) -> LinearUnit:
     """Reads the length unit of a CRS's first axis.
 
     Args:
-        crs (CRSLike | pl.DataFrame): A CRS in any form (``CRSLike``), or a BimDataFrame, whose
+        crs (CRSLike | pl.DataFrame): A CRS in any form (``CRSLike``), or a BIM DataFrame, whose
             CRS it reads. A compound CRS is read through its first component.
 
     Returns:
@@ -287,7 +287,7 @@ def resolve_crs(crs: CRSLike) -> tuple[pyproj.CRS, dict[str, Any]]:
 
 
 def _projjson(crs: CRSLike | pl.DataFrame) -> Mapping[str, Any]:
-    """The PROJJSON of a CRS in any form or of a BimDataFrame, without pyproj when it already is."""
+    """The PROJJSON of a CRS in any form or of a BIM DataFrame, without pyproj if it already is."""
     from bimpolars.frame import bim_projjson  # the frame module imports this one
 
     if isinstance(crs, pl.DataFrame):
