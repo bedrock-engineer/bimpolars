@@ -103,9 +103,10 @@ bim.to_crs(bimdf, "OGC:CRS84h")
 ```
 
 ```text
-ValueError: to_crs cannot move a mesh to 'WGS 84 longitude-latitude-height': no viewer
-draws a mesh in degrees. Use bimpolars.with_geog for maps, or a geocentric CRS such as
-EPSG:4978 for a 3D globe
+ValueError: to_crs cannot move a mesh to 'WGS 84
+longitude-latitude-height': no viewer draws a mesh in degrees. Use
+bimpolars.with_geog for maps, or a geocentric CRS such as EPSG:4978 for a 3D
+globe
 ```
 
 For a web map, `bim.with_geog` puts the footprints there instead.
