@@ -1,10 +1,11 @@
 name: Release Python
 
-# Named after polars' release-python.yml, its environment and its py-<version> tags, which
-# leave rs-<version> to a Rust crate. A tag py-<version>, pushed by `uv run task release`,
-# publishes that version to PyPI; the task ran the checks on the tagged commit, so this only
-# builds and publishes. Run it by hand (workflow_dispatch) for a dry run: it builds and checks
-# the package on the chosen branch and publishes nothing.
+# Named after polars' release-python.yml and its py-<version> tags, which leave rs-<version>
+# to a Rust crate; the environment is pypi, as in bedrock-parsers and specklestuff. A tag
+# py-<version>, pushed by `uv run task release`, publishes that version to PyPI; the task ran
+# the checks on the tagged commit, so this only builds and publishes. Run it by hand
+# (workflow_dispatch) for a dry run: it builds and checks the package on the chosen branch and
+# publishes nothing.
 on:
   push:
     tags: ["py-*"]
@@ -41,14 +42,13 @@ jobs:
           name: dist
           path: dist/
 
-  # PyPI trusted publishing: PyPI trusts this workflow in the environment release-python, so
-  # no token
+  # PyPI trusted publishing: PyPI trusts this workflow in the environment pypi, so no token
   publish:
     if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: release-python
+      name: pypi
       url: https://pypi.org/project/bimpolars/
     permissions:
       id-token: write
