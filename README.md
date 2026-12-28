@@ -22,11 +22,6 @@ That has two advantages:
 > bimpolars is a concept in the prototype stage. Columns and functions still change without
 > notice.
 
-The [demo](https://bedrock-engineer.github.io/kijkdoos/) shows the structural model of Sixty5, a
-building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
-The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
-PDOK's 3D BAG.
-
 ## The BIM DataFrame
 
 A BIM DataFrame holds building elements, one per row, with an id and geometry in one known
@@ -125,7 +120,8 @@ shape: (2, 2)
 └──────────────┴───────┘
 ```
 
-Those numbers can go next to a cone penetration test. The footprints can go on a map:
+Those numbers can go next to a cone penetration test. The footprints go to any tool that reads
+GeoParquet, such as GeoPandas:
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
@@ -136,6 +132,31 @@ import geopandas
 geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footprint"])
 geodf.crs.name  # 'Amersfoort / RD New + NAP height'
 ```
+
+## BIM data in geospatial context
+
+[![The structure of Sixty5 in Eindhoven in 3D among its neighbors, beside a map with the footprint of the selected floor](https://raw.githubusercontent.com/bedrock-engineer/kijkdoos/main/docs/images/sixty5.webp)](https://bedrock-engineer.github.io/kijkdoos/)
+
+[Try this demo in your browser](https://bedrock-engineer.github.io/kijkdoos/): click an element to see its
+footprint on the map.
+
+In a notebook, [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) shows a model in 3D on a map with
+terrain. The CRS in the `mesh` column tells it where the model stands. In the Netherlands, you also get
+the buildings around it, from PDOK's 3D BAG:
+
+```python
+import kijkdoos  # uv add kijkdoos
+
+kijkdoos.Viewer(elements, color_by="class")
+```
+
+GeoPandas draws the footprints on a map:
+
+```python
+geodf.explore("class")  # uv add folium matplotlib mapclassify
+```
+
+The [Sixty5 notebook](examples/sixty5_geobim.py) connects the two: the map follows what you click in 3D.
 
 ## Install
 
