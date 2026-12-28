@@ -2,7 +2,7 @@
 
 glTF 2.0 is what CesiumJS, three.js, Blender and most 3D viewers load: triangle meshes in
 metres with the y-axis up. ``element_meshes_glb`` writes the meshes of a
-``BimDataFrame`` as one glb, the faces grouped by material into one primitive
+BimDataFrame as one glb, the faces grouped by material into one primitive
 each, and ``triangles_glb`` writes any triangles in metres the same way. Both keep the
 model's z-up coordinates in the vertex data and turn the scene y-up with a rotation on the root
 node (``Y_UP_ROTATION``), so a reader that applies node transforms shows the model upright
@@ -22,7 +22,7 @@ import numpy.typing as npt
 import polars as pl
 
 from bimpolars.crs import _linear_unit
-from bimpolars.frame import BimDataFrame, as_bim_dataframe
+from bimpolars.frame import bim_projjson
 from bimpolars.mesh import mesh_arrays
 
 GLTF_VERSION = "2.0"
@@ -66,7 +66,7 @@ _Ints = npt.NDArray[np.int64]
 _Material = tuple[str | None, tuple[float, float, float, float]]
 
 
-def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True) -> bytes:
+def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
     """Writes the meshes of a BimDataFrame as binary glTF, one primitive per material.
 
     Every row with a mesh is written, except the ``EXCLUDED_CLASSES`` (an
@@ -86,8 +86,8 @@ def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True
     (georeferenced in a projected CRS, for instance) keep their precision.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame with the ``mesh`` column (and ``class``,
-            to leave openings out), or a polars DataFrame that ``bimpolars.BimDataFrame`` takes.
+        bimdf (pl.DataFrame): A BimDataFrame with the ``mesh`` column (and ``class``, to leave
+            openings out).
         normals (bool): Whether to write normals. With them every triangle gets its own three
             vertices with the face normal, so the glb is flat shaded in every viewer and holds
             three vertices per face of the ``mesh`` column (the meshes share vertices between
@@ -107,11 +107,10 @@ def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True
         ValueError: If a material has no ``base_color``.
         ValueError: If an index of a primitive points past its positions.
     """
-    bdf = as_bim_dataframe(bdf)
-    frame = bdf.frame
+    projjson = bim_projjson(bimdf)
+    frame = bimdf
     if "mesh" not in frame.columns:
         raise ValueError("element_meshes_glb needs the mesh column")
-    projjson = bdf.projjson
     scale = _linear_unit(projjson).conversion_factor
     # Select before filtering: a filter copies every column, and properties can be gigabytes
     columns = [name for name in ("class", "mesh") if name in frame.columns]

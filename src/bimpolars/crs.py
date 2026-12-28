@@ -2,7 +2,7 @@
 
 A BIM model lives in its own Cartesian coordinates. Until it is georeferenced, that is a plain
 EngineeringCRS (https://proj.org/en/stable/specifications/projjson.html): three axes in the
-model's length unit, without a relation to the earth. A ``bimpolars.BimDataFrame`` stores
+model's length unit, without a relation to the earth. A BimDataFrame keeps
 its CRS as PROJJSON text (``crs_text``) in the dtypes of its geopolars geometry columns, which
 is what goes into the GeoParquet and glTF metadata; a CRS goes in in any form pyproj reads
 (``CRSLike``).
@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
+import polars as pl
 import pyproj
 import pyproj.exceptions
-
-if TYPE_CHECKING:
-    from bimpolars.frame import BimDataFrame
 
 PROJJSON_SCHEMA = "https://proj.org/schemas/v0.7/projjson.schema.json"
 
@@ -135,7 +133,7 @@ class LinearUnit(NamedTuple):
 def engineering_crs(
     name: str = "Model coordinates",
     *,
-    unit: LinearUnit | CRSLike | BimDataFrame = "metre",
+    unit: LinearUnit | CRSLike | pl.DataFrame = "metre",
     datum: str = "Model origin",
 ) -> dict[str, Any]:
     """Builds a plain engineering CRS as PROJJSON.
@@ -145,9 +143,9 @@ def engineering_crs(
 
     Args:
         name (str): The CRS name, typically derived from the model's name.
-        unit (LinearUnit | CRSLike | BimDataFrame): The length unit of the axes, as
+        unit (LinearUnit | CRSLike | pl.DataFrame): The length unit of the axes, as
             ``as_linear_unit`` takes it: a name from ``LINEAR_UNITS``, a ``LinearUnit``, or a CRS or
-            a model whose unit it copies.
+            a BimDataFrame whose unit it copies.
         datum (str): The name of the engineering datum: what the origin is anchored to.
 
     Returns:
@@ -171,12 +169,13 @@ def engineering_crs(
     }
 
 
-def as_linear_unit(unit: LinearUnit | CRSLike | BimDataFrame) -> LinearUnit:
+def as_linear_unit(unit: LinearUnit | CRSLike | pl.DataFrame) -> LinearUnit:
     """Resolves a unit given by name, as a ``LinearUnit``, or as the unit of a CRS.
 
     Args:
-        unit (LinearUnit | CRSLike | BimDataFrame): A name from ``LINEAR_UNITS``, a ``LinearUnit``
-            for any other unit, or a CRS in any form or a model, whose first axis gives the unit.
+        unit (LinearUnit | CRSLike | pl.DataFrame): A name from ``LINEAR_UNITS``, a ``LinearUnit``
+            for any other unit, or a CRS in any form or a BimDataFrame, whose first axis gives the
+            unit.
 
     Returns:
         LinearUnit: The unit with its conversion factor to the metre.
@@ -216,12 +215,12 @@ def unit_projjson(unit: LinearUnit) -> dict[str, Any]:
     }
 
 
-def _linear_unit(crs: CRSLike | BimDataFrame) -> LinearUnit:
+def _linear_unit(crs: CRSLike | pl.DataFrame) -> LinearUnit:
     """Reads the length unit of a CRS's first axis.
 
     Args:
-        crs (CRSLike | BimDataFrame): A CRS in any form (``CRSLike``), or a model, whose CRS it
-            reads. A compound CRS is read through its first component.
+        crs (CRSLike | pl.DataFrame): A CRS in any form (``CRSLike``), or a BimDataFrame, whose
+            CRS it reads. A compound CRS is read through its first component.
 
     Returns:
         LinearUnit: The unit's name and its conversion factor to the metre.
@@ -287,12 +286,12 @@ def resolve_crs(crs: CRSLike) -> tuple[pyproj.CRS, dict[str, Any]]:
     return parsed, parsed.to_json_dict()
 
 
-def _projjson(crs: CRSLike | BimDataFrame) -> Mapping[str, Any]:
-    """The PROJJSON of a CRS in any form or of a model, without pyproj when it already is."""
-    from bimpolars.frame import BimDataFrame  # the frame module imports this one
+def _projjson(crs: CRSLike | pl.DataFrame) -> Mapping[str, Any]:
+    """The PROJJSON of a CRS in any form or of a BimDataFrame, without pyproj when it already is."""
+    from bimpolars.frame import bim_projjson  # the frame module imports this one
 
-    if isinstance(crs, BimDataFrame):
-        return crs.projjson
+    if isinstance(crs, pl.DataFrame):
+        return bim_projjson(crs)
     if isinstance(crs, Mapping):
         return crs
     return resolve_crs(crs)[1]

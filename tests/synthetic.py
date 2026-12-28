@@ -14,9 +14,9 @@ import shapely
 
 from bimpolars import (
     NATIVE_GEOM_DTYPE,
-    BimDataFrame,
     engineering_crs,
     properties_series,
+    set_crs,
 )
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes, mesh_arrays
 
@@ -125,7 +125,7 @@ def sweep(
     }
 
 
-def model(rows: list[dict[str, Any]]) -> BimDataFrame:
+def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
     """A BimDataFrame from rows with id, class, container, elevation and mesh.
 
     A row may also carry ``properties`` (a dict of property sets) and ``native_geom`` (a list
@@ -150,7 +150,7 @@ def model(rows: list[dict[str, Any]]) -> BimDataFrame:
             *stored([row.get("mesh") for row in rows]),
         ]
     )
-    return BimDataFrame(frame, engineering_crs("Synthetic", unit="millimetre"))
+    return set_crs(frame, engineering_crs("Synthetic", unit="millimetre"))
 
 
 SPATIAL = [

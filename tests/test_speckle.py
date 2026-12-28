@@ -18,7 +18,6 @@ import shapely.errors
 
 from bimpolars import (
     MESH_DTYPE,
-    BimDataFrame,
     Mesh,
     data,
     read_ifc,
@@ -26,9 +25,10 @@ from bimpolars import (
     read_speckle,
     simple_features,
     version_objects,
+    write_parquet,
 )
 from bimpolars.crs import as_linear_unit
-from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.geometry import geometries
 from bimpolars.mesh import mesh_arrays
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET
@@ -53,12 +53,12 @@ def arch_objects(objects_path: Path) -> list[dict]:
 
 
 @pytest.fixture(scope="module")
-def arch(arch_objects: list[dict]) -> BimDataFrame:
+def arch(arch_objects: list[dict]) -> pl.DataFrame:
     return read_speckle(arch_objects, data.fetch_bundle(data.RVT_SPECKLE_ARCH.bundle))
 
 
 @pytest.fixture(scope="module")
-def arch_bare(arch_objects: list[dict]) -> BimDataFrame:
+def arch_bare(arch_objects: list[dict]) -> pl.DataFrame:
     return read_speckle(arch_objects)
 
 
@@ -68,7 +68,7 @@ def str_objects(objects_path: Path) -> list[dict]:
 
 
 @pytest.fixture(scope="module")
-def structural(str_objects: list[dict]) -> BimDataFrame:
+def structural(str_objects: list[dict]) -> pl.DataFrame:
     return read_speckle(str_objects, data.fetch_bundle(data.RVT_SPECKLE_STR.bundle))
 
 
@@ -78,7 +78,7 @@ def mep_objects(objects_path: Path) -> list[dict]:
 
 
 @pytest.fixture(scope="module")
-def mep(mep_objects: list[dict]) -> BimDataFrame:
+def mep(mep_objects: list[dict]) -> pl.DataFrame:
     return read_speckle(mep_objects, data.fetch_bundle(data.RVT_SPECKLE_MEP.bundle))
 
 
@@ -88,14 +88,14 @@ def ifc_objects(objects_path: Path) -> list[dict]:
 
 
 @pytest.fixture(scope="module")
-def ifc(ifc_objects: list[dict]) -> BimDataFrame:
+def ifc(ifc_objects: list[dict]) -> pl.DataFrame:
     return read_speckle(ifc_objects, data.fetch_bundle(data.RVT_SPECKLE_IFC.bundle))
 
 
-def values(bdf: BimDataFrame, pset: str, key: str) -> pl.Series:
+def values(bimdf: pl.DataFrame, pset: str, key: str) -> pl.Series:
     """The non-null values of one property."""
     field = pl.col("properties").struct.field(pset).struct.field(key)
-    return bdf.frame.select(field).to_series().drop_nulls()
+    return bimdf.select(field).to_series().drop_nulls()
 
 
 def extent(frame: pl.DataFrame) -> np.ndarray:
@@ -153,27 +153,27 @@ def test_fetch_bundle_gives_the_folder_of_tables() -> None:
     assert data.fetch_bundle(data.RVT_SPECKLE_IFC.bundle, download=False) == folder
 
 
-def test_columns_and_crs(arch: BimDataFrame) -> None:
-    frame = arch.frame
+def test_columns_and_crs(arch: pl.DataFrame) -> None:
+    frame = arch
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
     assert isinstance(frame.schema["mesh"], Mesh)
     assert frame.schema["mesh"].ext_storage() == MESH_DTYPE
     assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
     assert frame.schema["native_geom"] == pl.Null
-    assert arch.projjson["type"] == "EngineeringCRS"
-    assert arch.projjson["name"] == "advanced_sample_project_arch model coordinates"
-    assert arch.projjson["datum"]["name"] == "Revit project base point"
-    assert as_linear_unit(arch.projjson).name == "millimetre"
+    assert bim_projjson(arch)["type"] == "EngineeringCRS"
+    assert bim_projjson(arch)["name"] == "advanced_sample_project_arch model coordinates"
+    assert bim_projjson(arch)["datum"]["name"] == "Revit project base point"
+    assert as_linear_unit(bim_projjson(arch)).name == "millimetre"
     assert frame["id"].n_unique() == len(frame)
 
 
-def test_arch_rows_and_instances(arch: BimDataFrame, arch_bare: BimDataFrame) -> None:
-    frame = arch.frame
+def test_arch_rows_and_instances(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
+    frame = arch
     # 5761 elements with an object (396 with geometry of their own, 5365 placed as instances)
     # + 111 elements the bundle alone knows + 5 levels
     assert len(frame) == 5877
-    assert len(arch_bare.frame) == 5761
+    assert len(arch_bare) == 5761
     assert frame["mesh"].is_not_null().sum() == 5568
     assert frame.filter(pl.col("mesh").is_null())["bbox"].null_count() == 309
     counts = dict(frame["class"].value_counts().iter_rows())
@@ -186,7 +186,7 @@ def test_arch_rows_and_instances(arch: BimDataFrame, arch_bare: BimDataFrame) ->
     assert INSTANCE_TYPE not in counts
     # the bundle's elements without an object: rows with a null mesh after the version's own
     bundle_only = frame.filter(
-        ~pl.col("id").is_in(arch_bare.frame["id"].implode()) & (pl.col("class") != LEVEL_CLASS)
+        ~pl.col("id").is_in(arch_bare["id"].implode()) & (pl.col("class") != LEVEL_CLASS)
     )
     assert len(bundle_only) == 111
     assert bundle_only["mesh"].null_count() == 111
@@ -196,24 +196,22 @@ def test_arch_rows_and_instances(arch: BimDataFrame, arch_bare: BimDataFrame) ->
         "Structural Beam Systems": 1,
     }
     # the levels come first, then the version's elements in their order, then the bundle's
-    n_levels, n_elements = 5, len(arch_bare.frame)
-    assert (
-        frame["id"][n_levels : n_levels + n_elements].to_list() == arch_bare.frame["id"].to_list()
-    )
+    n_levels, n_elements = 5, len(arch_bare)
+    assert frame["id"][n_levels : n_levels + n_elements].to_list() == arch_bare["id"].to_list()
     # every instance gets its Revit category from the bundle; without it the class is the
     # speckle_type of the proxy
-    bare_counts = dict(arch_bare.frame["class"].value_counts().iter_rows())
+    bare_counts = dict(arch_bare["class"].value_counts().iter_rows())
     assert bare_counts == {INSTANCE_TYPE: 5365, "Objects.Data.DataObject": 396}
-    instances = arch_bare.frame.filter(pl.col("class") == INSTANCE_TYPE)["id"]
+    instances = arch_bare.filter(pl.col("class") == INSTANCE_TYPE)["id"]
     with_category = frame.filter(pl.col("id").is_in(instances.implode()))
     assert len(with_category) == 5365
     assert with_category["class"].is_in([INSTANCE_TYPE]).sum() == 0
     assert frame["name"].null_count() == 0
-    assert arch_bare.frame["name"].null_count() == 5365
+    assert arch_bare["name"].null_count() == 5365
 
 
-def test_placements_fold_into_their_element(arch: BimDataFrame, arch_objects: list[dict]) -> None:
-    ids = arch.frame["id"]
+def test_placements_fold_into_their_element(arch: pl.DataFrame, arch_objects: list[dict]) -> None:
+    ids = arch["id"]
     assert ids.str.contains("-instance-").sum() == 0
     proxies = [obj for obj in arch_objects if obj["speckle_type"] == INSTANCE_TYPE]
     assert len(proxies) == 5817
@@ -223,7 +221,7 @@ def test_placements_fold_into_their_element(arch: BimDataFrame, arch_objects: li
     for base in multiple:
         assert (ids == base).sum() == 1
     # the stair placed 22 times, each placement a definition of its own
-    stair = arch.frame.filter(pl.col("id") == "90ca1a0f-0050-420c-86e3-1efbab1aba65-00057f0b")
+    stair = arch.filter(pl.col("id") == "90ca1a0f-0050-420c-86e3-1efbab1aba65-00057f0b")
     assert stair["class"].to_list() == ["Stairs"]
     assert faces_by_row(stair) == {stair["id"][0]: 1872}
     # the 267 nested instances and the 1744 definition DataObjects are not rows
@@ -232,9 +230,9 @@ def test_placements_fold_into_their_element(arch: BimDataFrame, arch_objects: li
 
 
 def test_own_geometry_and_placements(
-    arch: BimDataFrame,
+    arch: pl.DataFrame,
     arch_objects: list[dict],
-    structural: BimDataFrame,
+    structural: pl.DataFrame,
     str_objects: list[dict],
     mep_objects: list[dict],
 ) -> None:
@@ -247,7 +245,7 @@ def test_own_geometry_and_placements(
     assert len(both) == 841
     assert set(map(tuple, both.values())) == {(0,)}
     without = read_speckle([obj for obj in str_objects if obj["speckle_type"] != INSTANCE_TYPE])
-    with_faces, without_faces = faces_by_row(structural.frame), faces_by_row(without.frame)
+    with_faces, without_faces = faces_by_row(structural), faces_by_row(without)
     assert all(with_faces[base] == without_faces[base] for base in both)
     assert sum(with_faces.values()) - sum(without_faces.values()) == 4712  # the 55 placed-only
 
@@ -260,7 +258,7 @@ def test_own_geometry_and_placements(
     walls = sorted(base for base, sizes in both.items() if sizes != [0])
     assert len(walls) == 8
     assert all(both[base] == [1] for base in walls)
-    rows = arch.frame.filter(pl.col("id").is_in(walls))
+    rows = arch.filter(pl.col("id").is_in(walls))
     assert set(rows["name"]) == {"Walls - Parapet Wall"}
     without = read_speckle(
         [
@@ -270,11 +268,11 @@ def test_own_geometry_and_placements(
             or obj["applicationId"].split("-instance-")[0] not in walls
         ]
     )
-    with_faces, without_faces = faces_by_row(arch.frame), faces_by_row(without.frame)
+    with_faces, without_faces = faces_by_row(arch), faces_by_row(without)
     assert all(with_faces[base] - without_faces[base] == 76 for base in walls)
     # the body spans z 11,400..12,000 (as in the IFC); the cap sits on top, up to 12,066
     z = pl.col("bbox").ext.storage().struct
-    body = without.frame.filter(pl.col("id").is_in(walls))
+    body = without.filter(pl.col("id").is_in(walls))
     assert body.select(z.field("zmin").min(), z.field("zmax").max()).row(0) == pytest.approx(
         (11400.0, 12000.0), abs=0.5
     )
@@ -287,13 +285,13 @@ ARCH_VERTICES = 376_356
 """The vertices of the architectural model's meshes, primitive by primitive."""
 
 
-def test_meshes_and_styles(arch: BimDataFrame) -> None:
-    faces = style_faces(arch.frame)
+def test_meshes_and_styles(arch: pl.DataFrame) -> None:
+    faces = style_faces(arch)
     assert faces["n_faces"].sum() == 253_971
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
     # every primitive holds the vertices of its own faces
-    assert len(mesh_arrays(arch.frame["mesh"]).vertices) == ARCH_VERTICES
-    styles = materials(arch.frame["mesh"])
+    assert len(mesh_arrays(arch["mesh"]).vertices) == ARCH_VERTICES
+    styles = materials(arch["mesh"])
     assert styles.select("name", "rgba").n_unique() == 42
     # the definition meshes get their material from the bundle's envelope; the rest from the
     # root's renderMaterialProxies; 77,238 faces have neither
@@ -307,8 +305,8 @@ def test_meshes_and_styles(arch: BimDataFrame) -> None:
     assert rgba.min() >= 0 and rgba.max() <= 1
 
 
-def test_levels_and_containers(arch: BimDataFrame) -> None:
-    frame = arch.frame
+def test_levels_and_containers(arch: pl.DataFrame) -> None:
+    frame = arch
     levels = frame.filter(pl.col("class") == LEVEL_CLASS)
     assert levels["id"].to_list() == ["level-3", "level-71", "level-72", "level-84", "level-785"]
     assert levels["name"].to_list() == [
@@ -327,13 +325,13 @@ def test_levels_and_containers(arch: BimDataFrame) -> None:
     assert set(elements["container"].drop_nulls()) <= set(levels["id"])
     assert elements["elevation"].null_count() == len(elements)
     features = simple_features(arch)
-    at_level = features.frame.filter(pl.col("footprint_ref").str.starts_with("level-"))
+    at_level = features.filter(pl.col("footprint_ref").str.starts_with("level-"))
     assert len(at_level) == 5560
-    assert features.frame["footprint"].null_count() == 309
+    assert features["footprint"].null_count() == 309
 
 
-def test_properties(arch: BimDataFrame, arch_bare: BimDataFrame) -> None:
-    frame = arch.frame
+def test_properties(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
+    frame = arch
     psets = frame.schema["properties"].to_schema()
     assert len(psets) == 102
     assert sum(len(pset.to_schema()) for pset in psets.values()) == 656
@@ -358,14 +356,14 @@ def test_properties(arch: BimDataFrame, arch_bare: BimDataFrame) -> None:
     assert walls["volume"].min() > 0
     assert walls["width"].null_count() < len(walls)  # type parameters join through the type
     # the instances carry parameters only through the bundle
-    bare = arch_bare.frame.schema["properties"].to_schema()
+    bare = arch_bare.schema["properties"].to_schema()
     assert len(bare) == 50
     assert sum(len(pset.to_schema()) for pset in bare.values()) == 288
     assert frame["properties"].estimated_size() < 25_000_000  # 19.1 MB
 
 
 def test_text_that_reads_as_a_number_stays_text(
-    arch: BimDataFrame, mep: BimDataFrame, ifc: BimDataFrame
+    arch: pl.DataFrame, mep: pl.DataFrame, ifc: pl.DataFrame
 ) -> None:
     """A bundle writes every value as text, and as a number too when the text reads as one;
     a property is a number only when all its values are (#35)."""
@@ -385,14 +383,14 @@ def test_text_that_reads_as_a_number_stays_text(
     assert marks.str.contains(r"^\d+$").sum() == 5069
     assert not marks.str.contains(r"\.").any()
     # elementId is a number on every element
-    for bdf in (arch, mep):
+    for bimdf in (arch, mep):
         assert (
-            bdf.frame.schema["properties"].to_schema()["properties"].to_schema()["elementId"]
+            bimdf.schema["properties"].to_schema()["properties"].to_schema()["elementId"]
             == pl.Float64
         )
     # ifc: eight of the 5569 elements are named by a number (the others like
     # "Rectangular Mullion:50 x 150mm:186447"), which made the String name column raise
-    frame = ifc.frame
+    frame = ifc
     assert len(frame) == 5574  # 5569 elements + 5 levels
     assert frame["name"].null_count() == 0
     numbered = sorted(frame.filter(pl.col("name").str.contains(r"^\d+$"))["name"])
@@ -400,7 +398,7 @@ def test_text_that_reads_as_a_number_stays_text(
     assert set(numbered) <= set(values(ifc, "properties.Attributes", "Name"))
 
 
-def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
+def test_extent_agrees_with_the_ifc_export(arch: pl.DataFrame) -> None:
     """Revit exports the IFC in shared coordinates, so the Speckle model (at the project base
     point) moves by the bundle's sharedCoordinates transform: a 9.2 m, 22.6 m shift."""
     model = pl.read_parquet(data.fetch(f"{data.RVT_SPECKLE_ARCH.bundle}.eav.model.parquet"))
@@ -412,8 +410,8 @@ def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
     shift = np.concatenate([matrix[:3, 3], matrix[:3, 3]])
     assert shift[:2] == pytest.approx([9201.999, 22635.061], abs=0.001)
 
-    ifc = read_ifc(data.fetch(data.RVT_ADVANCED_SAMPLE_ARCH)).frame
-    speckle = extent(arch.frame) + shift
+    ifc = read_ifc(data.fetch(data.RVT_ADVANCED_SAMPLE_ARCH))
+    speckle = extent(arch) + shift
     from_ifc = extent(ifc)
     # the plan extent and the lowest point (the topography in both) agree to the micrometre;
     # the top differs by 89 mm: a roof the IFC export has no geometry for
@@ -422,7 +420,7 @@ def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
     assert speckle[5] == pytest.approx(from_ifc[5], abs=100)
 
     # element by element, through the IfcGUID Revit writes into both
-    with_guid = arch.frame.select(
+    with_guid = arch.select(
         "id",
         "bbox",
         guid=pl.col("properties").struct.field(IFC_GUID_SET).struct.field("IfcGUID"),
@@ -446,8 +444,8 @@ def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
     assert deviation.max() < 500
 
 
-def test_structural(structural: BimDataFrame) -> None:
-    frame = structural.frame
+def test_structural(structural: pl.DataFrame) -> None:
+    frame = structural
     # 918 elements with an object + 17 the bundle alone knows (13 beam systems, 2 trusses,
     # 2 reinforcements) + 4 levels
     assert len(frame) == 939
@@ -474,11 +472,11 @@ def test_structural(structural: BimDataFrame) -> None:
     assert faces["n_faces"].sum() == 68_714
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
     assert materials(frame["mesh"]).select("name", "rgba").n_unique() == 5
-    assert structural.projjson["name"] == "advanced_sample_project_str model coordinates"
+    assert bim_projjson(structural)["name"] == "advanced_sample_project_str model coordinates"
 
 
-def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
-    frame = mep.frame
+def test_mep(mep: pl.DataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
+    frame = mep
     # 7294 elements with an object + 1331 the bundle alone knows (1045 wires, 187 circuits,
     # 45 duct systems, 33 walls, 8 conduit runs, 6 piping systems, 7 rooms and separations)
     # + 4 levels
@@ -491,7 +489,7 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     assert INSTANCE_TYPE not in counts
     assert style_faces(frame)["n_faces"].sum() == 420_077
     # the model sits at Revit's Munich default: the geolocation is not used, the CRS is plain
-    assert mep.projjson["type"] == "EngineeringCRS"
+    assert bim_projjson(mep)["type"] == "EngineeringCRS"
     # six conceptual masses with geometry of their own lie up to 77 m west and 122 m south of
     # the building, whose other elements start at x -19.4 m, y -13.7 m
     # (to the 0.01 mm the positions are rounded to)
@@ -514,8 +512,8 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shapely, "union_all", counting)
     features = simple_features(mep)
     assert failed == []
-    assert features.frame["footprint"].null_count() == frame["mesh"].null_count()
-    stair = features.frame.filter(pl.col("id") == MEP_STAIR)
+    assert features["footprint"].null_count() == frame["mesh"].null_count()
+    stair = features.filter(pl.col("id") == MEP_STAIR)
     assert stair["name"].to_list() == ["Stairs - Massiv - Stufen Naturstein"]
     assert faces_by_row(stair) == {MEP_STAIR: 720}
     outline = geometries(stair["footprint"])[0]
@@ -527,12 +525,12 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_parquet_round_trip(structural: BimDataFrame, tmp_path: Path) -> None:
+def test_parquet_round_trip(structural: pl.DataFrame, tmp_path: Path) -> None:
     path = tmp_path / "str.parquet"
-    structural.write_parquet(path)
+    write_parquet(structural, path)
     back = read_parquet(path)
     assert back.equals(structural)
-    assert back.frame.schema == structural.frame.schema
+    assert back.schema == structural.schema
 
 
 def test_the_core_imports_without_specklepy() -> None:

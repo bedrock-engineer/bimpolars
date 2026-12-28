@@ -26,7 +26,7 @@ except ImportError as error:
     ) from error
 
 from bimpolars.crs import LinearUnit, engineering_crs
-from bimpolars.frame import NATIVE_GEOM_DTYPE, BimDataFrame
+from bimpolars.frame import NATIVE_GEOM_DTYPE, model_frame
 from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, SourceMesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import ATTRIBUTES_PSET, properties_series
 
@@ -38,7 +38,7 @@ _ARC_STEP = math.radians(11.25)
 
 def read_ifc(
     source: str | os.PathLike[str] | ifcopenshell.file, *, threads: int | None = None
-) -> BimDataFrame:
+) -> pl.DataFrame:
     """Reads every product of an IFC into a BimDataFrame, one row each.
 
     Elements, spatial structure (site, building, storeys, spaces) and positioning elements
@@ -90,7 +90,7 @@ def read_ifc(
         threads (int | None): Threads for the tessellation; all CPUs by default.
 
     Returns:
-        BimDataFrame: The model as a BimDataFrame.
+        pl.DataFrame: The model as a BimDataFrame.
     """
     model = (
         source if isinstance(source, ifcopenshell.file) else ifcopenshell.open(os.fspath(source))
@@ -139,7 +139,7 @@ def read_ifc(
             "the CRS is the model's own coordinates",
             stacklevel=2,
         )
-    return BimDataFrame(frame, crs)
+    return model_frame(frame, crs)
 
 
 def _crs_name(model: ifcopenshell.file, source: object) -> str:

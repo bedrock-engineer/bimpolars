@@ -1,6 +1,6 @@
 """Simple features of BIM elements: the plan footprint of every mesh, as a geopolars column.
 
-A ``BimDataFrame`` fresh from a reader has its geometry as meshes. The GIS side
+A BimDataFrame fresh from a reader has its geometry as meshes. The GIS side
 of a project wants each element as a simple feature: here its footprint, the outline of the
 mesh in plan, placed flat at the level of the storey the element belongs to. The footprint is a
 ``geopolars.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
@@ -17,13 +17,13 @@ import polars as pl
 import shapely
 import shapely.errors
 
-from bimpolars.frame import BimDataFrame, as_bim_dataframe, bim_crs_text
+from bimpolars.frame import bim_crs_text
 from bimpolars.geometry import FOOTPRINT_COLUMN, GEOG_COLUMN, from_geometries
 from bimpolars.mesh import mesh_arrays
 
 FOOTPRINT_DTYPE = geo.MultiPolygonXYZ
 """The geopolars type of the ``footprint`` column, labelled with the BIM CRS:
-``FOOTPRINT_DTYPE(crs=bimpolars.crs.crs_text(bdf.projjson))`` is its dtype."""
+``FOOTPRINT_DTYPE(crs=bimpolars.frame.bim_crs_text(bimdf))`` is its dtype."""
 
 FEATURE_COLUMNS: tuple[str, ...] = ("footprint_ref", "footprint")
 """The columns ``simple_features`` adds, in order."""
@@ -36,8 +36,8 @@ a sliver (a face that is vertical up to rounding) and is left out of the outline
 
 
 def simple_features(
-    bdf: BimDataFrame | pl.DataFrame, *, lightbim: bool = False, kind: pl.Expr | None = None
-) -> BimDataFrame:
+    bimdf: pl.DataFrame, *, lightbim: bool = False, kind: pl.Expr | None = None
+) -> pl.DataFrame:
     """Adds the plan footprint of every element with a mesh, and the LightBIM reduction.
 
     Two columns are added (or replaced):
@@ -65,7 +65,7 @@ def simple_features(
     dropped, since it was the previous footprint's: run ``with_geog`` again on the result.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame with the ``id``, ``container``,
+        bimdf (pl.DataFrame): A BimDataFrame with the ``id``, ``container``,
             ``elevation``, ``mesh`` and ``bbox`` columns a reader fills; ``class``, ``properties``
             and ``native_geom`` inform the LightBIM reduction when present.
         lightbim (bool): Whether to add the LightBIM columns.
@@ -73,8 +73,8 @@ def simple_features(
             of the class table and the shape test; see ``bimpolars.lightbim.lightbim_features``.
 
     Returns:
-        BimDataFrame: The BimDataFrame with the columns appended (and ``geog`` dropped), in the same
-        CRS.
+        pl.DataFrame: The BimDataFrame with the columns appended (and ``geog`` dropped), in the
+        same CRS.
 
     Raises:
         ValueError: If a required column is missing, or ``id`` is not unique.
@@ -83,8 +83,8 @@ def simple_features(
     """
     if kind is not None and not lightbim:
         raise ValueError("kind decides the LightBIM kind: pass lightbim=True with it")
-    bdf = as_bim_dataframe(bdf)
-    frame = bdf.frame
+    crs = bim_crs_text(bimdf)
+    frame = bimdf
     missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
     if missing:
         raise ValueError(f"simple_features needs the columns {', '.join(missing)}")
@@ -99,14 +99,14 @@ def simple_features(
             "filtering the elements"
         )
     ref = _footprint_ref(frame)
-    footprints = _footprints(frame["mesh"], ref["z"], bim_crs_text(frame))
+    footprints = _footprints(frame["mesh"], ref["z"], crs)
     frame = frame.drop(GEOG_COLUMN, strict=False).with_columns(ref["footprint_ref"], footprints)
     if lightbim:
         # Imported here: bimpolars.lightbim builds on plan_outline below
         from bimpolars.lightbim import lightbim_features
 
-        frame = frame.with_columns(lightbim_features(BimDataFrame(frame), kind=kind))
-    return BimDataFrame(frame)
+        frame = frame.with_columns(lightbim_features(frame, kind=kind))
+    return frame
 
 
 def _footprint_ref(frame: pl.DataFrame) -> pl.DataFrame:
