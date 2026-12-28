@@ -3,7 +3,7 @@
 Building Information Models in geopolars DataFrames: a `BimDataFrame` has one row per element,
 and its geometry columns are geopolars (GeoArrow) dtypes whose metadata names the BIM CRS as
 PROJJSON text, also when that is a plain engineering CRS. It is handed out as a `pyproj.CRS`
-(`bdf.crs`) and as PROJJSON (`bdf.projjson`). Readers
+(`bim.bim_crs(bimdf)`) and as PROJJSON (`bimpolars.frame.bim_projjson`). Readers
 (`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`, `bimpolars.gltf`
 and GeoParquet take it further. The README explains the concept; `docs/` is the docs
 site. [functions.md](docs/src/content/docs/reference/functions.md) lists the public functions:
@@ -43,10 +43,11 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
   BimDataFrame, through `crs.as_linear_unit`) and is stored as compact PROJJSON text
   (`crs.crs_text`) in the dtypes of the geometry columns, one CRS per frame
   ([frame.md](docs/agents/frame.md)), which the GeoParquet and glTF metadata carry: code that
-  writes or compares the stored CRS uses `bdf.projjson`, code that asks PROJ uses `bdf.crs`.
+  writes or compares the stored CRS uses `frame.bim_projjson`, code that asks PROJ uses
+  `bim_crs`.
   Coordinates move with pyproj, not with `geopolars.to_crs`, whose bundled PROJ reads no
   grids ([geobim.md](docs/agents/geobim.md)). CRSs handed back to the user
-  (`bdf.crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
+  (`bim_crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
   `engineering_crs` and `CRS84H` stay PROJJSON. The geobim functions and `bimpolars.data` are
   on the package itself, so `import bimpolars as bim` is all a notebook needs.
 - The Pages site (`.github/workflows/pages.yml`) is the docs site (`docs/`): read
