@@ -1,8 +1,8 @@
 [project]
 name = "bimpolars"
 version = "0.1.0"
+dynamic = ["readme"]
 description = "Building Information Models in polars DataFrames with geometry columns"
-readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Joost Gevaert", email = "dev@joost.engineer" }]
@@ -25,7 +25,7 @@ classifiers = [
 [project.optional-dependencies]
 ifc = ["ifcopenshell>=0.9.0"]
 # bimpolars.bundle calls two private functions of specklepy's bundle module, unchanged from
-# 2026.9.1 to 2026.9.3: allow the 2026.9 releases only
+# 2026.9.1 to 2026.9.4: allow the 2026.9 releases only
 speckle = ["specklepy[bundle]>=2026.9.1,<2026.10"]
 
 [project.urls]
@@ -50,14 +50,30 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
+
+# PyPI shows the README without the repository: there, its relative images point to the files
+# on GitHub and its relative links to GitHub's pages of them
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src|srcset)="(?!https?://)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/bedrock-engineer/bimpolars/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#|mailto:)([^)]+)\)'
+replacement = '](https://github.com/bedrock-engineer/bimpolars/blob/main/\1)'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bimpolars"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.github", "/AGENTS.md", "/docs", "/scripts", "/uv.lock"]
+exclude = ["/.github", "/AGENTS.md", "/docs", "/examples", "/scripts", "/uv.lock"]
 
 # One command per verb. On Windows taskipy runs a task in cmd.exe, so each stays one command
 # and the release's steps live in scripts/release.py.
