@@ -20,9 +20,11 @@ GeoParquet, and writes it (`write_geoparquet`).
 - `plan_outline` leaves out sliver triangles (under 1e-9 of the extent squared): without that
   rule GEOS's robustness fallback leaves hairline gaps in outlines ([test-data.md](test-data.md),
   the architectural model). It retries a union that GEOS's floating-point overlay fails on
-  (one MEP stair mesh of 720 faces does: `e1d4bdfb-2688-47c1-a386-3b48116e5fd2-0008cb48`,
-  pinned in `test_mep`) with `grid_size` = the sliver fraction times the extent, which is the
-  fixed-precision overlay that cannot fail.
+  with `grid_size` = the sliver fraction times the extent, which is the fixed-precision
+  overlay that cannot fail. One MEP stair mesh of 720 faces
+  (`e1d4bdfb-2688-47c1-a386-3b48116e5fd2-0008cb48`) failed until the readers rounded positions
+  to 0.01 mm (#62); `test_mep` pins that it no longer does, and a synthetic test keeps the
+  retry covered.
 
 ## Geometry columns
 
