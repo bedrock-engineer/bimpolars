@@ -21,7 +21,7 @@ import shapely
 from bimpolars import BimDataFrame, LinearUnit, read_ifc
 from bimpolars.crs import as_linear_unit
 from bimpolars.ifc import _items, _profile_outline
-from tests.synthetic import run_without
+from tests.synthetic import mesh_rows, run_without
 
 
 @pytest.fixture(scope="module")
@@ -98,9 +98,10 @@ def test_rows(synthetic: BimDataFrame) -> None:
     assert by_name["Orphan"]["container"] is None
     assert by_name["Site"]["container"] is None
     assert by_name["Orphan"]["mesh"] is None
-    assert by_name["Wall"]["bbox"] == {
+    # the bounds of the stored float32 positions: within nanometres of the wall's
+    assert by_name["Wall"]["bbox"] == pytest.approx({
         "xmin": 0.0, "ymin": 0.0, "zmin": 0.0, "xmax": 5.0, "ymax": 0.2, "zmax": 3.0
-    }  # fmt: skip
+    }, abs=1e-8)  # fmt: skip
 
 
 def test_storey_level_falls_back_to_the_elevation_attribute(synthetic: BimDataFrame) -> None:
@@ -111,12 +112,13 @@ def test_storey_level_falls_back_to_the_elevation_attribute(synthetic: BimDataFr
 def test_nameless_style_gets_a_fallback_name(
     synthetic: BimDataFrame, synthetic_model: ifcopenshell.file
 ) -> None:
-    wall = synthetic.frame.filter(pl.col("name") == "Wall").row(0, named=True)
-    (style,) = wall["mesh"]["styles"]
+    (wall,) = mesh_rows(synthetic.frame.filter(pl.col("name") == "Wall")["mesh"])
+    assert wall is not None
+    (style,) = wall["styles"]
     (surface_style,) = synthetic_model.by_type("IfcSurfaceStyle")
     assert style["name"] == f"IfcSurfaceStyle-{surface_style.id()}"
     assert style["rgba"] == [1.0, 0.0, 0.0, 0.75]
-    assert style["face_count"] == len(wall["mesh"]["faces"]) // 3
+    assert style["face_count"] == len(wall["faces"])
 
 
 def test_unit_and_properties(synthetic: BimDataFrame) -> None:

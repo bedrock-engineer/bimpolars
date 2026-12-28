@@ -49,8 +49,9 @@ def test_box_footprint_lies_at_its_storey() -> None:
     assert footprint.geom_type == "MultiPolygon"
     assert len(footprint.geoms) == 1
     assert footprint.has_z
-    assert footprint.area == 500 * 800
-    assert footprint.bounds == (10, 20, 510, 820)
+    # the mesh's positions are float32, a few nanometres off the authored box
+    assert footprint.area == pytest.approx(500 * 800)
+    assert footprint.bounds == pytest.approx((10, 20, 510, 820))
     assert z_values(footprint) == {3000.0}
     assert bdf.projjson == engineering_crs("Synthetic", unit="millimetre")
 
@@ -62,8 +63,8 @@ def test_element_without_a_level_lies_at_its_lowest_z() -> None:
     bdf = simple_features(model([*SPATIAL, in_building, unplaced]))
     assert bdf.frame["footprint_ref"].to_list() == [None, None, None, "a", "b"]
     a, b = footprints(bdf)[3:]
-    assert z_values(a) == {-600.0}
-    assert z_values(b) == {100.0}
+    assert list(z_values(a)) == pytest.approx([-600.0])
+    assert list(z_values(b)) == pytest.approx([100.0])
 
 
 def test_parts_and_holes_survive() -> None:
@@ -80,11 +81,11 @@ def test_parts_and_holes_survive() -> None:
     multi, holed = footprints(bdf)[3:]
     assert multi.geom_type == "MultiPolygon"
     assert len(multi.geoms) == 2
-    assert multi.area == 200
+    assert multi.area == pytest.approx(200)
     assert holed.geom_type == "MultiPolygon"
     assert len(holed.geoms) == 1
     assert len(holed.geoms[0].interiors) == 1
-    assert holed.area == 30 * 30 - 10 * 10
+    assert holed.area == pytest.approx(30 * 30 - 10 * 10)
     assert z_values(multi) == z_values(holed) == {3000.0}
     assert shapely.is_valid(multi) and shapely.is_valid(holed)
 
@@ -277,9 +278,9 @@ def test_sixty5_prefab_facade_footprints() -> None:
     bdf = simple_features(read_ifc(data.fetch(data.SIXTY5_PREFAB_FACADE)))
     measures = check_footprints(bdf)
     assert len(measures) == 1055
-    # One Jordahl console is two parts that touch along an edge in plan, up to rounding: the
-    # faces that bridged them have a plan area of 7e-10 and are slivers
-    assert (measures["parts"] > 1).sum() == 1
+    # One Jordahl console is two parts that touch along an edge in plan, up to a hairline that
+    # the reader's rounding of positions to 0.01 mm closes, so it comes out as one
+    assert (measures["parts"] > 1).sum() == 0
     assert not measures["empty"].any()
     assert measures.filter(pl.col("footprint_ref") != pl.col("container")).is_empty()
 

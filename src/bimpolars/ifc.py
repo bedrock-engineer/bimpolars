@@ -18,6 +18,7 @@ try:
     import ifcopenshell.geom
     import ifcopenshell.util.element
     import ifcopenshell.util.placement
+    import ifcopenshell.util.shape
     import ifcopenshell.util.unit
 except ImportError as error:
     raise ImportError(
@@ -26,7 +27,7 @@ except ImportError as error:
 
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.frame import NATIVE_GEOM_DTYPE, BimDataFrame
-from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, Mesh, Style, mesh_frame, styled_mesh
+from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, SourceMesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import ATTRIBUTES_PSET, properties_series
 
 _SPATIAL_CLASSES = ("IfcSpatialStructureElement", "IfcSpatialElement")
@@ -42,8 +43,10 @@ def read_ifc(
 
     Elements, spatial structure (site, building, storeys, spaces) and positioning elements
     such as grids all get a row; a row without geometry has a null ``mesh`` and ``bbox``.
-    ifcopenshell tessellates the geometry in the model's coordinates and length unit, with the
-    placements applied (``use-world-coords``), so the meshes sit where the model puts them.
+    ifcopenshell tessellates the geometry in the model's length unit, every shape in the
+    coordinates of its product's placement; the ``mesh`` keeps those with the placement as its
+    matrix, so the meshes sit where the model puts them and the products that share a
+    representation share their positions.
     Openings are products too: an ``IfcOpeningElement`` row carries the solid mesh of the
     void it cuts, so filter them out before outlining or rendering elements.
 
@@ -70,11 +73,11 @@ def read_ifc(
       nothing to list. The LightBIM
       reduction (``bimpolars.simple_features`` with ``lightbim=True``) takes the axis or
       midplane of a member from it.
-    - ``mesh``: ``bimpolars.MESH_DTYPE``, with faces sorted by style. A style is named
-      after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name; faces
-      without any surface style get a null name and ifcopenshell's grey. Two surface styles
-      with the same name but different colours give two entries with one name, so group by
-      ``(name, rgba)`` when one material per style is needed.
+    - ``mesh``: a ``bimpolars.Mesh``, one primitive per surface style. A primitive's material is
+      named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;
+      faces without any surface style get a null name and ifcopenshell's grey. Two surface
+      styles with the same name but different colours give two primitives with one name, so
+      group by ``(name, base_color)`` when one material per style is needed.
     - ``bbox``: the bounds of the mesh, a ``geopolars.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
       whose dtype names the engineering CRS.
 
@@ -93,7 +96,8 @@ def read_ifc(
         source if isinstance(source, ifcopenshell.file) else ifcopenshell.open(os.fspath(source))
     )
     products = cast(list[ifcopenshell.entity_instance], model.by_type("IfcProduct"))
-    shapes = _tessellate(model, threads or os.cpu_count() or 1)
+    unit = _length_unit(model)
+    shapes = _tessellate(model, threads or os.cpu_count() or 1, unit.conversion_factor)
 
     ids = [str(product.GlobalId) for product in products]
     names = [product.Name for product in products]
@@ -107,9 +111,7 @@ def read_ifc(
     shape_index = {step_id: position for position, step_id in enumerate(shapes["step_id"])}
     positions = pl.Series([shape_index.get(product.id()) for product in products], dtype=pl.UInt32)
     georeferenced = model.schema != "IFC2X3" and bool(model.by_type("IfcMapConversion"))
-    crs = engineering_crs(
-        _crs_name(model, source), unit=_length_unit(model), datum="IFC project origin"
-    )
+    crs = engineering_crs(_crs_name(model, source), unit=unit, datum="IFC project origin")
     # Everything is plain Python from here on: let a model this function opened go before the
     # properties column, the widest part of a large model, is built
     del products
@@ -545,8 +547,17 @@ def _rgba(material: Any) -> tuple[float, float, float, float]:
     return (components[0], components[1], components[2], alpha)
 
 
-def _tessellate(model: ifcopenshell.file, threads: int) -> pl.DataFrame:
-    """Tessellates every product with a representation, in world coordinates and model units.
+def _tessellate(model: ifcopenshell.file, threads: int, unit: float) -> pl.DataFrame:
+    """Tessellates every product with a representation, each in its own coordinates.
+
+    ifcopenshell gives every shape in the coordinates of its product's placement, in model
+    units, with the matrix of that placement: products that share a representation get the
+    same vertices, which the ``mesh`` column keeps.
+
+    Args:
+        model (ifcopenshell.file): The model.
+        threads (int): Threads for the tessellation.
+        unit (float): How many metres one model unit is.
 
     Returns:
         pl.DataFrame: One row per product that has a shape: ``mesh`` (``bimpolars.MESH_DTYPE``),
@@ -556,36 +567,41 @@ def _tessellate(model: ifcopenshell.file, threads: int) -> pl.DataFrame:
         ValueError: If ifcopenshell yields two shapes for one product.
     """
     settings = ifcopenshell.geom.settings()
-    settings.set("use-world-coords", True)
+    settings.set("use-world-coords", False)
     settings.set("convert-back-units", True)
     styles = _Styles(model)
-    shapes: dict[int, Mesh] = {}
-    for step_id, geometry in _shapes(settings, model, threads):
-        shape = _shape(geometry, styles)
+    shapes: dict[int, SourceMesh] = {}
+    for step_id, geometry, matrix in _shapes(settings, model, threads):
+        shape = _shape(geometry, styles, matrix)
         if shape is None:
             continue
         if step_id in shapes:
             raise ValueError(f"ifcopenshell yielded more than one shape for #{step_id}")
         shapes[step_id] = shape
-    return mesh_frame(list(shapes.values())).with_columns(
+    return mesh_frame(list(shapes.values()), unit=unit).with_columns(
         pl.Series("step_id", list(shapes), dtype=pl.Int64)
     )
 
 
-def _shapes(settings: Any, model: ifcopenshell.file, threads: int) -> Iterator[tuple[int, Any]]:
-    """Yields (STEP id, geometry) for every shape the ifcopenshell iterator produces."""
+def _shapes(
+    settings: Any, model: ifcopenshell.file, threads: int
+) -> Iterator[tuple[int, Any, np.ndarray[Any, np.dtype[np.float64]]]]:
+    """Yields (STEP id, geometry, placement matrix) for every shape the iterator produces."""
     iterator = ifcopenshell.geom.iterator(settings, model, threads)
     if not iterator.initialize():
         return
     while True:
         shape = iterator.get()
-        yield int(shape.id), shape.geometry
+        matrix = np.asarray(ifcopenshell.util.shape.get_shape_matrix(shape), dtype=np.float64)
+        yield int(shape.id), shape.geometry, matrix
         if not iterator.next():
             break
 
 
-def _shape(geometry: Any, styles: _Styles) -> Mesh | None:
-    """Reads ifcopenshell geometry into a Mesh, with the faces sorted by style."""
+def _shape(
+    geometry: Any, styles: _Styles, matrix: np.ndarray[Any, np.dtype[np.float64]]
+) -> SourceMesh | None:
+    """Reads ifcopenshell geometry into a SourceMesh, with the faces sorted by style."""
     # The buffers are the C++ vectors' bytes: doubles for the vertices, ints for the faces and
     # material ids (-1 for a face without a style). Reading them avoids boxing every number
     # into a Python object.
@@ -598,4 +614,4 @@ def _shape(geometry: Any, styles: _Styles) -> Mesh | None:
         raise ValueError("ifcopenshell gave a material id count that differs from the face count")
     # style 0 is the unstyled faces, style i + 1 the i-th material
     materials = [UNSTYLED, *(Style(styles.name(m), _rgba(m)) for m in geometry.materials)]
-    return styled_mesh(vertices.copy(), faces, material_ids + 1, materials)
+    return styled_mesh(vertices.copy(), faces, material_ids + 1, materials, matrix=matrix)

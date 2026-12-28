@@ -216,7 +216,8 @@ def test_definition_geometry_carries_its_materials(
     full = read_speckle(objects, bucket_url(version))
     elements = full.frame.filter(pl.col("id").is_in(bare.frame["id"].implode()))
     assert elements["id"].to_list() == bare.frame["id"].to_list()
-    assert elements["mesh"].equals(bare.frame["mesh"])
+    # the meshes, not their CRS: the bundle names the model's CRS
+    assert elements["mesh"].ext.storage().equals(bare.frame["mesh"].ext.storage())
     assert full.frame.filter(pl.col("class") == LEVEL_CLASS).height > 0
 
 
