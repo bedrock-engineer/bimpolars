@@ -88,7 +88,8 @@ A `mesh` row mirrors a glTF mesh under one flat node (#62): `matrix`, 16 float64
 column-major like glTF's `node.matrix`, takes the row's own coordinates into the column's CRS
 (z up, CRS unit), and `primitives` holds one glTF primitive per style: float32 `positions` in
 metres and y up, `indices` (triangles), `normals` (null so far) and a `material`
-(`MATERIAL_DTYPE`, glTF's metallic-roughness names). Readers keep the source's own origin (an
+(`MATERIAL_DTYPE`, glTF's metallic-roughness names; `base_color` linear, as glTF defines
+it: `mesh_frame` converts the sRGB colour a reader's `Style` holds). Readers keep the source's own origin (an
 IFC product's placement via `ifcopenshell.util.shape.get_shape_matrix`, a Speckle instance's
 transform) and use the centre of the row's box instead when there is none or the local
 coordinates pass `mesh.LOCAL_LIMIT` (128 m). Positions are rounded to `mesh.POSITION_STEP`
