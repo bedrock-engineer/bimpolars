@@ -50,6 +50,7 @@ export default defineConfig({
       sidebar: [
         { label: "Getting started", slug: "getting-started" },
         { label: "The BimDataFrame", slug: "bim-dataframe" },
+        { label: "Meshes and CRSs", slug: "meshes" },
         {
           label: "Guides",
           items: [

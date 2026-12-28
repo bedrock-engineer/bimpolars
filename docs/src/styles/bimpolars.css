@@ -62,7 +62,7 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 
 /* The diagram scrolls sideways on a phone, so its text stays readable */
 .frame-diagram { overflow-x: auto; }
-.frame-diagram img { min-width: 42rem; }
+.frame-diagram img { min-width: 40rem; }
 
 /* The home page: a short hero, so that the demo is in sight without scrolling */
 .hero { padding-block: 1.5rem 0.5rem; gap: 1rem; }
