@@ -64,14 +64,14 @@ SQLite database with `versions(version_id, v3_root_id)` and `objects(hash, conte
 ### bundle_objects
 
 ```python
-bimpolars.bundle.bundle_objects(bundle)
+bimpolars.speckle.bundle_objects(bundle)
 ```
 
 The v3 objects of a bundle-only version, built
 from its bundle (a folder of `<name>.<table>.parquet` files, or the bundle's URL in the
 bimpolars bucket) with specklepy, the `[speckle]` extra; the placed elements keep the
 geometry they carry themselves and definition geometry keeps its materials.
-`bimpolars.bundle.bundle_model(bundle)` opens such a bundle as a specklepy `Model`. See
+`bimpolars.speckle.bundle_model(bundle)` opens such a bundle as a specklepy `Model`. See
 [Speckle](../guides/speckle.md).
 
 ### bundle_folder
@@ -82,7 +82,7 @@ bimpolars.speckle.bundle_folder(bundle)
 
 The local folder of a bundle given as a folder or
 as its URL in the bucket (fetched with `fetch_bundle`), as `read_speckle` and
-`bimpolars.bundle` take it.
+`bundle_objects` take it.
 
 ## The BIM DataFrame
 

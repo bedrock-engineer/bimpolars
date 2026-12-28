@@ -539,11 +539,11 @@ def test_the_core_imports_without_specklepy() -> None:
         "import bimpolars, bimpolars.data, bimpolars.speckle\n"
         "print(bimpolars.read_speckle.__module__)\n"
         "try:\n"
-        "    import bimpolars.bundle\n"
+        "    from bimpolars.speckle import bundle_objects\n"
         "except ImportError as error:\n"
         "    print(error)\n",
     )
     assert lines == [
         "bimpolars.speckle",
-        "bimpolars.bundle needs specklepy: install the extra bimpolars[speckle]",
+        "Speckle bundles need specklepy: install the extra bimpolars[speckle]",
     ]

@@ -24,7 +24,7 @@ classifiers = [
 
 [project.optional-dependencies]
 ifc = ["ifcopenshell>=0.9.0"]
-# bimpolars.bundle calls two private functions of specklepy's bundle module, unchanged from
+# bimpolars._bundle calls two private functions of specklepy's bundle module, unchanged from
 # 2026.9.1 to 2026.9.4: allow the 2026.9 releases only
 speckle = ["specklepy[bundle]>=2026.9.1,<2026.10"]
 
