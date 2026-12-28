@@ -3,7 +3,7 @@ title: Read an IFC file
 description: Read a real building into a DataFrame, count its columns per storey, and place it on earth.
 ---
 
-`read_ifc` reads an IFC file into a [BimDataFrame](../bim-dataframe.md), with a row for every
+`read_ifc` reads an IFC file into a [BIM DataFrame](../bim-dataframe.md), with a row for every
 element. It needs ifcopenshell, which comes with the extra `[ifc]`:
 
 ```sh
@@ -68,7 +68,7 @@ touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys ha
 
 ## Count the columns per storey
 
-Polars methods work on a BimDataFrame. The storeys are rows too, and the `container` of an element
+`bimdf` is a Polars DataFrame, so you can query it like any other. The storeys are rows too, and the `container` of an element
 is the `id` of its storey, so a join gives every column its storey. (`container` is due to become
 `parent_id`, see [issue 57](https://github.com/bedrock-engineer/bimpolars/issues/57).)
 
@@ -175,7 +175,7 @@ and latitude. Leave the openings out first, because they are holes and not eleme
 
 ```python
 elements = bimdf.filter(pl.col("class") != "IfcOpeningElement")
-bim.with_geog(bim.simple_features(elements)).write_parquet("sixty5.parquet")
+bim.write_parquet(bim.with_geog(bim.simple_features(elements)), "sixty5.parquet")
 ```
 
 The file is [GeoParquet](geoparquet.md), so the outlines go straight onto a map in any tool that

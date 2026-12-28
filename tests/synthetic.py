@@ -1,4 +1,4 @@
-"""Synthetic BimDataFrames for the tests: boxes as meshes in a three-level spatial structure,
+"""Synthetic BIM DataFrames for the tests: boxes as meshes in a three-level spatial structure,
 and the helpers the test modules share."""
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import shapely
 
 from bimpolars import (
     NATIVE_GEOM_DTYPE,
-    BimDataFrame,
     engineering_crs,
     properties_series,
+    set_crs,
 )
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes, mesh_arrays
 
@@ -125,8 +125,8 @@ def sweep(
     }
 
 
-def model(rows: list[dict[str, Any]]) -> BimDataFrame:
-    """A BimDataFrame from rows with id, class, container, elevation and mesh.
+def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
+    """A BIM DataFrame from rows with id, class, container, elevation and mesh.
 
     A row may also carry ``properties`` (a dict of property sets) and ``native_geom`` (a list
     of :func:`sweep`); the columns are Null when no row does.
@@ -150,7 +150,7 @@ def model(rows: list[dict[str, Any]]) -> BimDataFrame:
             *stored([row.get("mesh") for row in rows]),
         ]
     )
-    return BimDataFrame(frame, engineering_crs("Synthetic", unit="millimetre"))
+    return set_crs(frame, engineering_crs("Synthetic", unit="millimetre"))
 
 
 SPATIAL = [

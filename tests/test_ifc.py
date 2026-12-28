@@ -10,13 +10,13 @@ import shapely
 from bimpolars import (
     MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
-    BimDataFrame,
     Mesh,
     data,
     read_ifc,
     read_parquet,
+    write_parquet,
 )
-from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.mesh import UNSTYLED_RGBA, mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET
 from tests.synthetic import materials, mesh_rows, style_faces
@@ -24,8 +24,8 @@ from tests.synthetic import materials, mesh_rows, style_faces
 SPATIAL = ["IfcSite", "IfcBuilding", "IfcBuildingStorey"]
 
 
-def test_columns(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_columns(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
     assert isinstance(frame.schema["mesh"], Mesh)
@@ -34,8 +34,8 @@ def test_columns(sixty5_structural: BimDataFrame) -> None:
     assert frame.schema["native_geom"] == NATIVE_GEOM_DTYPE
 
 
-def test_one_row_per_product(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_one_row_per_product(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     assert len(frame) == 2687
     assert frame["id"].n_unique() == 2687
     counts = dict(frame["class"].value_counts().iter_rows())
@@ -49,8 +49,8 @@ def test_one_row_per_product(sixty5_structural: BimDataFrame) -> None:
     assert counts["IfcPile"] == 146
 
 
-def test_rows_without_geometry_have_null_mesh_and_bbox(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_rows_without_geometry_have_null_mesh_and_bbox(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     without = frame.filter(pl.col("mesh").is_null())
     assert set(without["class"].unique()) == {*SPATIAL, "IfcGrid"}
     assert len(without) == 40
@@ -61,9 +61,9 @@ def test_rows_without_geometry_have_null_mesh_and_bbox(sixty5_structural: BimDat
 
 
 def test_styles_match_the_surface_styles(
-    sixty5_structural: BimDataFrame, sixty5_structural_model: ifcopenshell.file
+    sixty5_structural: pl.DataFrame, sixty5_structural_model: ifcopenshell.file
 ) -> None:
-    styles = materials(sixty5_structural.frame["mesh"])
+    styles = materials(sixty5_structural["mesh"])
     distinct = styles.group_by("name").agg(pl.col("rgba").n_unique().alias("colours"))
     assert len(distinct) == 15
     assert distinct["colours"].max() == 1
@@ -81,24 +81,22 @@ def test_styles_match_the_surface_styles(
     concrete = "AT_Concrete - Cast-in-Place Concrete"
     rows = styles.filter(pl.col("name") == concrete)
     assert rows["rgba"][0].to_list() == pytest.approx([168 / 255, 183 / 255, 219 / 255, 1.0])
-    stored = mesh_arrays(sixty5_structural.frame["mesh"]).materials.struct.unnest()
+    stored = mesh_arrays(sixty5_structural["mesh"]).materials.struct.unnest()
     base_color = stored.filter(pl.col("name") == concrete)["base_color"][0].to_list()
     assert base_color == pytest.approx([0.3916, 0.4735, 0.7084, 1.0], abs=1e-4)
 
 
-def test_every_face_has_exactly_one_style(sixty5_structural: BimDataFrame) -> None:
-    faces = style_faces(sixty5_structural.frame)
+def test_every_face_has_exactly_one_style(sixty5_structural: pl.DataFrame) -> None:
+    faces = style_faces(sixty5_structural)
     assert faces["n_faces"].sum() == 199_578
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
     assert faces["n_styles"].min() >= 1
 
 
 def test_every_primitive_holds_the_vertices_of_its_own_faces(
-    sixty5_structural: BimDataFrame,
+    sixty5_structural: pl.DataFrame,
 ) -> None:
-    primitives = (
-        sixty5_structural.frame["mesh"].ext.storage().struct.field("primitives").drop_nulls()
-    )
+    primitives = sixty5_structural["mesh"].ext.storage().struct.field("primitives").drop_nulls()
     assert (primitives.list.len() > 1).sum() > 0  # elements of several styles
     for primitive in primitives.explode().head(500):
         indices = np.asarray(primitive["indices"])
@@ -107,24 +105,24 @@ def test_every_primitive_holds_the_vertices_of_its_own_faces(
         assert primitive["normals"] is None
 
 
-def test_the_shapes_a_model_repeats_are_stored_once_over(sixty5_structural: BimDataFrame) -> None:
+def test_the_shapes_a_model_repeats_are_stored_once_over(sixty5_structural: pl.DataFrame) -> None:
     """ifcopenshell gives a shape in its product's own coordinates, so products of one type
     store the same primitives, which group_by finds; the matrix places each."""
-    meshes = sixty5_structural.frame["mesh"].ext.storage().drop_nulls()
+    meshes = sixty5_structural["mesh"].ext.storage().drop_nulls()
     assert len(meshes) == 2647
     assert meshes.struct.field("primitives").n_unique() == 1211
 
 
-def test_bbox_matches_the_mesh(sixty5_structural: BimDataFrame) -> None:
-    rows = sixty5_structural.frame.filter(pl.col("mesh").is_not_null()).head(20)
+def test_bbox_matches_the_mesh(sixty5_structural: pl.DataFrame) -> None:
+    rows = sixty5_structural.filter(pl.col("mesh").is_not_null()).head(20)
     for mesh, bbox in zip(mesh_rows(rows["mesh"]), rows["bbox"], strict=True):
         assert mesh is not None
         assert [bbox["xmin"], bbox["ymin"], bbox["zmin"]] == mesh["vertices"].min(axis=0).tolist()
         assert [bbox["xmax"], bbox["ymax"], bbox["zmax"]] == mesh["vertices"].max(axis=0).tolist()
 
 
-def test_model_extent_is_in_millimetres(sixty5_structural: BimDataFrame) -> None:
-    bbox = sixty5_structural.frame.select(
+def test_model_extent_is_in_millimetres(sixty5_structural: pl.DataFrame) -> None:
+    bbox = sixty5_structural.select(
         pl.col("bbox").ext.storage().struct.field("xmin").min(),
         pl.col("bbox").ext.storage().struct.field("xmax").max(),
         pl.col("bbox").ext.storage().struct.field("zmin").min(),
@@ -136,8 +134,8 @@ def test_model_extent_is_in_millimetres(sixty5_structural: BimDataFrame) -> None
     assert bbox[3] == pytest.approx(56640.0)
 
 
-def test_container_points_at_the_spatial_structure(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_container_points_at_the_spatial_structure(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     by_class = {c: frame.filter(pl.col("class") == c) for c in SPATIAL}
     site, building = by_class["IfcSite"], by_class["IfcBuilding"]
     storeys = by_class["IfcBuildingStorey"]
@@ -149,16 +147,16 @@ def test_container_points_at_the_spatial_structure(sixty5_structural: BimDataFra
     assert set(others["container"]) <= set(storeys["id"])
 
 
-def test_elevation_on_storeys(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_elevation_on_storeys(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     storeys = frame.filter(pl.col("class") == "IfcBuildingStorey").sort("elevation")
     assert storeys["elevation"].null_count() == 0
     assert storeys["elevation"].head(4).to_list() == [0.0, 4500.0, 7700.0, 10900.0]
     assert frame.filter(pl.col("class") != "IfcBuildingStorey")["elevation"].null_count() == 2668
 
 
-def test_properties(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_properties(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     dtype = frame.schema["properties"]
     assert isinstance(dtype, pl.Struct)
     psets = {field.name: field.dtype for field in dtype.fields}
@@ -180,8 +178,8 @@ def test_properties(sixty5_structural: BimDataFrame) -> None:
     assert all(value is None for value in site["properties"][0].values())
 
 
-def test_crs_is_a_plain_engineering_crs_in_millimetres(sixty5_structural: BimDataFrame) -> None:
-    crs = sixty5_structural.projjson
+def test_crs_is_a_plain_engineering_crs_in_millimetres(sixty5_structural: pl.DataFrame) -> None:
+    crs = bim_projjson(sixty5_structural)
     assert crs["type"] == "EngineeringCRS"
     assert crs["name"] == "MM16169 model coordinates"
     axes = crs["coordinate_system"]["axis"]
@@ -190,26 +188,26 @@ def test_crs_is_a_plain_engineering_crs_in_millimetres(sixty5_structural: BimDat
     assert all(axis["unit"] == millimetre for axis in axes)
 
 
-def test_parquet_round_trip(sixty5_structural: BimDataFrame, tmp_path) -> None:
+def test_parquet_round_trip(sixty5_structural: pl.DataFrame, tmp_path) -> None:
     path = tmp_path / "sixty5.parquet"
-    sixty5_structural.write_parquet(path)
+    write_parquet(sixty5_structural, path)
     back = read_parquet(path)
     assert back.equals(sixty5_structural)
-    assert back.projjson == sixty5_structural.projjson
-    assert back.frame.schema == sixty5_structural.frame.schema
+    assert bim_projjson(back) == bim_projjson(sixty5_structural)
+    assert back.schema == sixty5_structural.schema
     assert "bimpolars" in pl.read_parquet_metadata(path)
 
 
 def test_read_ifc_from_a_path_equals_read_from_the_model(
-    sixty5_structural: BimDataFrame, sixty5_structural_model: ifcopenshell.file
+    sixty5_structural: pl.DataFrame, sixty5_structural_model: ifcopenshell.file
 ) -> None:
     from_path = read_ifc(data.fetch(data.SIXTY5_STRUCTURAL), threads=2)
     assert from_path.equals(sixty5_structural)
 
 
 def test_prefab_facade() -> None:
-    bdf = read_ifc(data.fetch(data.SIXTY5_PREFAB_FACADE))
-    frame = bdf.frame
+    bimdf = read_ifc(data.fetch(data.SIXTY5_PREFAB_FACADE))
+    frame = bimdf
     counts = dict(frame["class"].value_counts().iter_rows())
     assert counts["IfcBuildingStorey"] == 18
     assert counts["IfcBuildingElementProxy"] == 702
@@ -217,11 +215,11 @@ def test_prefab_facade() -> None:
     assert len(frame.filter(~pl.col("class").is_in(SPATIAL))) == 1055
     faces = style_faces(frame)
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
-    assert bdf.projjson["coordinate_system"]["axis"][0]["unit"]["name"] == "millimetre"
+    assert bim_projjson(bimdf)["coordinate_system"]["axis"][0]["unit"]["name"] == "millimetre"
 
 
-def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     sweeps = frame.select("class", "bbox", n=pl.col("native_geom").list.len())
     per_class = sweeps.group_by("class").agg(
         pl.col("n").is_not_null().sum().alias("rows"), pl.col("n").sum().alias("sweeps")
@@ -271,8 +269,8 @@ def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: BimDataFrame) 
         assert sweep["depth"] == pytest.approx(bbox["zmax"] - bbox["zmin"], abs=0.01)
 
 
-def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: BimDataFrame) -> None:
-    frame = sixty5_structural.frame
+def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: pl.DataFrame) -> None:
+    frame = sixty5_structural
     attributes = frame["properties"].struct.field(ATTRIBUTES_PSET)
     assert attributes.dtype == pl.Struct({"PredefinedType": pl.String})
     predefined = frame.select("class", t=attributes.struct.field("PredefinedType"))
@@ -291,9 +289,9 @@ def test_architectural() -> None:
     """The ArchiCAD export: 16,784 products and 191 per-type property sets (plus the
     ``attributes`` set) with 35,068 properties, so the dense properties Struct alone takes
     about 5.5 GB (see docs/agents/test-data.md)."""
-    bdf = read_ifc(data.fetch(data.SIXTY5_ARCHITECTURAL))
+    bimdf = read_ifc(data.fetch(data.SIXTY5_ARCHITECTURAL))
     # select the light columns first: a filter on the whole frame copies the properties
-    frame = bdf.frame.select("id", "class", "mesh", "bbox")
+    frame = bimdf.select("id", "class", "mesh", "bbox")
     assert len(frame) == 16_784
     assert frame["id"].n_unique() == len(frame)
     assert len(frame.filter(pl.col("class") == "IfcBuildingStorey")) > 0
@@ -303,4 +301,4 @@ def test_architectural() -> None:
     faces = style_faces(frame)
     assert faces["n_faces"].sum() == 1_671_713
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
-    assert len(bdf.frame.schema["properties"].to_schema()) == 191 + 1
+    assert len(bimdf.schema["properties"].to_schema()) == 191 + 1

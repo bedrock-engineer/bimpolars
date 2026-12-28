@@ -27,19 +27,20 @@ building in Eindhoven, in 3D among its neighbors. Click an element to see its fo
 The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
 PDOK's 3D BAG.
 
-## The BimDataFrame
+## The BIM DataFrame
 
-A `BimDataFrame` holds building elements, one per row, with an id and geometry in one known
-coordinate reference system: the BIM CRS.
+A BIM DataFrame holds building elements, one per row, with an id and geometry in one known
+coordinate reference system: the BIM CRS. It's a plain Polars DataFrame, so Polars works on it
+directly, and GeoPolars on its geometry columns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bim-dataframe-dark.svg">
-  <img src="docs/assets/bim-dataframe-light.svg" alt="A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.">
+  <img src="docs/assets/bim-dataframe-light.svg" alt="A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.">
 </picture>
 
 Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
-`BimDataFrame` when they share a BIM CRS. All other columns are optional:
+DataFrame when they share a BIM CRS. All other columns are optional:
 
 | Column | What it holds |
 |---|---|
@@ -55,8 +56,8 @@ decides what belongs together, not the model, so the buildings of a whole site f
 The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS, in the model's own
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
-Some of this isn't in the code yet. The `BimDataFrame` constructor checks the geometry and its CRS,
-but not `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+Some of this isn't in the code yet. The bimpolars functions check that the geometry has one BIM CRS,
+but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
@@ -128,7 +129,7 @@ Those numbers can go next to a cone penetration test. The footprints can go on a
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
-bim.simple_features(elements).write_parquet("sixty5.parquet")
+bim.write_parquet(bim.simple_features(elements), "sixty5.parquet")
 
 import geopandas
 
@@ -154,31 +155,28 @@ from the test data (`bimpolars.data`):
 
 - [`sixty5_geobim.py`](examples/sixty5_geobim.py): the Sixty5 structural IFC (Strijp-S,
   Eindhoven). It reads the IFC, defines a georeferenced BIM CRS on RD New + NAP, adds
-  footprints, LightBIM features and `geog`, and shows the model on a map, in specklewidgets'
-  GeoSpeckleViewer among the 3D BAG, and on the globe in CesiumJS.
+  footprints, LightBIM features and `geog`, and shows the model on a map, in
+  [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) among the 3D BAG, and on the globe in
+  CesiumJS.
 - [`rvt_advanced_sample_geobim.py`](examples/rvt_advanced_sample_geobim.py): Autodesk's Revit
   Advanced Sample Project (architecture, structure, MEP and the IFC export), as Speckle
   published it. It reads each version with `read_speckle`, lines the models up on their survey
   points, places them in Amsterdam Noord in one georeferenced BIM CRS, combines architecture
   and structure into one model, and writes GeoParquet.
 
-Run one from a checkout, in a sandbox that its header sets up (bimpolars from the checkout,
-specklewidgets from GitHub):
+Run one from a checkout, in a sandbox that its header sets up:
 
 ```sh
 uvx marimo edit --sandbox examples/sixty5_geobim.py
 ```
 
-The 3D viewer in both notebooks doesn't work right now: specklewidgets reads an older form of the
-`mesh` column. [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) will replace it.
-
 ## Guide
 
 Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or here:
 
-- [Getting started](docs/src/content/docs/getting-started.md): build a BimDataFrame by hand, from
+- [Getting started](docs/src/content/docs/getting-started.md): build a BIM DataFrame by hand, from
   buildingSMART's Hello Wall
-- [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): the CRS, polars methods and Parquet
+- [The BIM DataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
 - [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
 - [Functions](docs/src/content/docs/reference/functions.md): every public function
 - [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
@@ -191,7 +189,7 @@ Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or he
 ## Why isn't it in Rust?
 
 Polars and GeoPolars are Rust at their core. bimpolars is Python on top of them, because we're still
-finding out which columns and functions a BimDataFrame needs, and that goes faster in Python. The
+finding out which columns and functions a BIM DataFrame needs, and that goes faster in Python. The
 heavy work on columns already runs in their Rust. A Rust core for bimpolars makes no sense yet.
 
 ## Develop

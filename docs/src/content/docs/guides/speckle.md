@@ -1,6 +1,6 @@
 ---
 title: Speckle
-description: Read a Speckle version into a BimDataFrame.
+description: Read a Speckle version into a DataFrame.
 ---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
@@ -17,8 +17,8 @@ from bimpolars import data
 
 arch = data.RVT_SPECKLE_ARCH  # the Revit Advanced Sample, architecture
 objects = bim.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.version_id)
-bdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
-bdf.filter(pl.col("class") == "Walls").select(
+bimdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
+bimdf.filter(pl.col("class") == "Walls").select(
     "id",
     "name",
     "container",  # the level: a row with class "Levels" and the elevation
@@ -32,7 +32,7 @@ from bimpolars.bundle import bundle_objects  # the [speckle] extra
 
 bundle = f"{data.DATA_URL}{arch.bundle}"  # the bundle's folder, or its URL in the bucket
 same = bim.read_speckle(bundle_objects(bundle), bundle)
-same.equals(bdf)  # True: the bucket's objects were built the same way
+same.equals(bimdf)  # True: the bucket's objects were built the same way
 ```
 
 - One row per element: the objects under the root's `elements`, collections traversed, the

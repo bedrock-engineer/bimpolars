@@ -49,7 +49,7 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/bedrock-engineer/bimpolars/edit/main/docs/" },
       sidebar: [
         { label: "Getting started", slug: "getting-started" },
-        { label: "The BimDataFrame", slug: "bim-dataframe" },
+        { label: "The BIM DataFrame", slug: "bim-dataframe" },
         { label: "Meshes and CRSs", slug: "meshes" },
         {
           label: "Guides",
