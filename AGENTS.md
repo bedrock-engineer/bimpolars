@@ -49,8 +49,8 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
   (`bdf.crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
   `engineering_crs` and `CRS84H` stay PROJJSON. The geobim functions and `bimpolars.data` are
   on the package itself, so `import bimpolars as bim` is all a notebook needs.
-- The Pages site (`.github/workflows/pages.yml`) is the docs site (`docs/`) with specklestuff's
-  demo page under `demo/`: read [docs-site.md](docs/agents/docs-site.md) before you change either.
+- The Pages site (`.github/workflows/pages.yml`) is the docs site (`docs/`): read
+  [docs-site.md](docs/agents/docs-site.md) before you change it.
 
 ## Docs
 
@@ -68,6 +68,7 @@ Read the doc of an area before you change its code or write its tests:
 - [glTF](docs/agents/gltf.md): the binary glTF writers.
 - [Test data](docs/agents/test-data.md): the bucket, a local mirror when it is unreachable,
   and the known numbers of each model for assertions.
-- [The docs site](docs/agents/docs-site.md): writing a page, building the site, and the demo.
+- [The docs site](docs/agents/docs-site.md): writing a page, building the site, and the demo on the
+  home page.
 - [Examples](docs/agents/examples.md): the marimo notebooks in `examples/`, their PEP 723
   headers and how to run them.

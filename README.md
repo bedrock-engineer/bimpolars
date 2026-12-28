@@ -22,10 +22,10 @@ That has two advantages:
 > bimpolars is a concept in the prototype stage. Columns and functions still change without
 > notice.
 
-The [demo](https://bedrock-engineer.github.io/bimpolars/) shows the structural model of Sixty5, a
+The [demo](https://bedrock-engineer.github.io/kijkdoos/) shows the structural model of Sixty5, a
 building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
-The viewer comes from [specklewidgets](https://github.com/bedrock-engineer/specklestuff), and the
-neighbors from PDOK's 3D BAG.
+The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
+PDOK's 3D BAG.
 
 ## The BimDataFrame
 

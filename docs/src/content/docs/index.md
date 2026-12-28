@@ -13,8 +13,8 @@ hero:
       variant: minimal
 ---
 
-<iframe class="demo" src="/bimpolars/demo/" title="Demo: click an element of Sixty5 to see its footprint on the map"></iframe>
-<p class="credits">The structural model of <a href="https://github.com/buildingsmart-community/Community-Sample-Test-Files/blob/main/IFC%202.3.0.1%20(IFC%202x3)/SDK%20-%20S1/README.md">Sixty5</a>, a residential tower at Strijp-S in Eindhoven, read and placed with bimpolars. <a href="/bimpolars/demo/">Open the demo full screen</a>.</p>
+<iframe class="demo" src="https://bedrock-engineer.github.io/kijkdoos/" title="Demo: click an element of Sixty5 to see its footprint on the map"></iframe>
+<p class="credits">The structural model of <a href="https://github.com/buildingsmart-community/Community-Sample-Test-Files/blob/main/IFC%202.3.0.1%20(IFC%202x3)/SDK%20-%20S1/README.md">Sixty5</a>, a residential tower at Strijp-S in Eindhoven, read and placed with bimpolars and shown in <a href="https://github.com/bedrock-engineer/kijkdoos">kijkdoos</a>. <a href="https://bedrock-engineer.github.io/kijkdoos/">Open the demo full screen</a>.</p>
 
 ## The BimDataFrame
 

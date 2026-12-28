@@ -22,7 +22,7 @@ const remarkFileLinks = () => (tree, file) =>
   });
 
 export default defineConfig({
-  // GitHub Pages, deployed by .github/workflows/pages.yml with the demo under /demo/
+  // GitHub Pages, deployed by .github/workflows/pages.yml
   site: "https://bedrock-engineer.github.io",
   base: BASE,
   markdown: { processor: unified({ remarkPlugins: [remarkFileLinks] }) },
@@ -44,7 +44,7 @@ export default defineConfig({
         "@fontsource/source-code-pro/600.css",
         "./src/styles/bimpolars.css",
       ],
-      plugins: [starlightLinksValidator({ exclude: ["/bimpolars/demo/"] })],
+      plugins: [starlightLinksValidator()],
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/bedrock-engineer/bimpolars" }],
       editLink: { baseUrl: "https://github.com/bedrock-engineer/bimpolars/edit/main/docs/" },
       sidebar: [

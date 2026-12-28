@@ -1,12 +1,6 @@
 name: Pages
 
-# The docs site (docs/, Starlight) at the root, with the demo page under demo/.
-#
-# The demo page: Sixty5's structural model, read with read_ifc and placed with its Engineering
-# CRS, in specklewidgets' GeoSpeckleViewer beside a MapLibre map of the selected element's
-# footprint (the geog column). The page lives in bedrock-engineer/specklestuff (site/), which
-# publishes it too; this builds it from specklestuff's main, so both sites show the same page,
-# each under its own title.
+# Publishes the docs site (docs/, Starlight) at https://bedrock-engineer.github.io/bimpolars/
 on:
   push:
     branches: [main]
@@ -26,49 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: specklestuff
+        working-directory: docs
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: bedrock-engineer/specklestuff
-          path: specklestuff
-      # pnpm at the version of specklestuff's packageManager
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: specklestuff/package.json
+          package_json_file: docs/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: |
-            specklestuff/pnpm-lock.yaml
-            docs/pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.13"
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: just
-      - run: just setup
-      - name: Cache test data
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/bimpolars
-          key: bimpolars-site-data-sixty5
-      # specklestuff's site/sixty5.py turns PROJ's network on: PROJ fetches the NSGI grids from
-      # cdn.proj.org, so that PDOK's 3D BAG stands on the map
-      - run: just site
-        env:
-          # bimpolars' header: specklestuff's site/intro/bimpolars.html
-          SITE: bimpolars
-      - name: Build the docs, with the demo under demo/
-        working-directory: docs
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-          cp -r ../specklestuff/site/dist dist/demo
-      - uses: actions/configure-pages@v5
+          cache-dependency-path: docs/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs/dist

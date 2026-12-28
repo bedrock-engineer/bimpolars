@@ -75,7 +75,7 @@ h1, h2, h3 { letter-spacing: -0.015em; }
   .hero .actions { flex-wrap: nowrap; flex-shrink: 0; }
 }
 
-/* specklestuff's demo page, wider than the text around it */
+/* The demo, kijkdoos' page with Sixty5, wider than the text around it */
 .demo {
   --demo-width: min(100vw - 2rem, 96rem);
   display: block;
