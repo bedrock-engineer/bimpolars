@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import geopolars as geo
 import numpy as np
 import polars as pl
 import pytest
@@ -16,9 +17,9 @@ import shapely
 import shapely.errors
 
 from bimpolars import (
-    BBOX_DTYPE,
     MESH_DTYPE,
     BimDataFrame,
+    Mesh,
     data,
     read_ifc,
     read_parquet,
@@ -28,9 +29,11 @@ from bimpolars import (
 )
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.geometry import geometries
+from bimpolars.mesh import mesh_arrays
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET
 from tests.speckle_helpers import INSTANCE_TYPE, faces_by_row, own_geometry_and_placements
-from tests.synthetic import run_without, style_faces
+from tests.synthetic import materials, run_without, style_faces
 
 IFC_GUID_SET = "properties.Parameters.Instance Parameters.IFC Parameters"
 IDENTITY_DATA = "properties.Parameters.Instance Parameters.Identity Data"
@@ -96,7 +99,7 @@ def values(bdf: BimDataFrame, pset: str, key: str) -> pl.Series:
 
 
 def extent(frame: pl.DataFrame) -> np.ndarray:
-    bbox = pl.col("bbox").struct
+    bbox = pl.col("bbox").ext.storage().struct
     return np.array(
         frame.select(
             bbox.field("xmin").min(),
@@ -154,8 +157,9 @@ def test_columns_and_crs(arch: BimDataFrame) -> None:
     frame = arch.frame
     assert frame.columns == list(MODEL_COLUMNS)
     assert frame.schema["class"] == pl.Categorical
-    assert frame.schema["mesh"] == MESH_DTYPE
-    assert frame.schema["bbox"] == BBOX_DTYPE
+    assert isinstance(frame.schema["mesh"], Mesh)
+    assert frame.schema["mesh"].ext_storage() == MESH_DTYPE
+    assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
     assert frame.schema["native_geom"] == pl.Null
     assert arch.projjson["type"] == "EngineeringCRS"
     assert arch.projjson["name"] == "advanced_sample_project_arch model coordinates"
@@ -219,11 +223,9 @@ def test_placements_fold_into_their_element(arch: BimDataFrame, arch_objects: li
     for base in multiple:
         assert (ids == base).sum() == 1
     # the stair placed 22 times, each placement a definition of its own
-    stair = arch.frame.filter(pl.col("id") == "90ca1a0f-0050-420c-86e3-1efbab1aba65-00057f0b").row(
-        0, named=True
-    )
-    assert stair["class"] == "Stairs"
-    assert len(stair["mesh"]["faces"]) // 3 == 1872
+    stair = arch.frame.filter(pl.col("id") == "90ca1a0f-0050-420c-86e3-1efbab1aba65-00057f0b")
+    assert stair["class"].to_list() == ["Stairs"]
+    assert faces_by_row(stair) == {stair["id"][0]: 1872}
     # the 267 nested instances and the 1744 definition DataObjects are not rows
     assert ids.str.starts_with("nested-inst-").sum() == 0
     assert ids.str.starts_with("def-geo-").sum() == 0
@@ -271,7 +273,7 @@ def test_own_geometry_and_placements(
     with_faces, without_faces = faces_by_row(arch.frame), faces_by_row(without.frame)
     assert all(with_faces[base] - without_faces[base] == 76 for base in walls)
     # the body spans z 11,400..12,000 (as in the IFC); the cap sits on top, up to 12,066
-    z = pl.col("bbox").struct
+    z = pl.col("bbox").ext.storage().struct
     body = without.frame.filter(pl.col("id").is_in(walls))
     assert body.select(z.field("zmin").min(), z.field("zmax").max()).row(0) == pytest.approx(
         (11400.0, 12000.0), abs=0.5
@@ -281,18 +283,17 @@ def test_own_geometry_and_placements(
     )
 
 
+ARCH_VERTICES = 376_356
+"""The vertices of the architectural model's meshes, primitive by primitive."""
+
+
 def test_meshes_and_styles(arch: BimDataFrame) -> None:
     faces = style_faces(arch.frame)
     assert faces["n_faces"].sum() == 253_971
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
-    vertices = arch.frame.select(pl.col("mesh").struct.field("vertices").list.len().sum() // 3)
-    assert vertices.item() == 376_356
-    styles = (
-        arch.frame.select(pl.col("mesh").struct.field("styles"))
-        .drop_nulls()
-        .explode("styles")
-        .unnest("styles")
-    )
+    # every primitive holds the vertices of its own faces
+    assert len(mesh_arrays(arch.frame["mesh"]).vertices) == ARCH_VERTICES
+    styles = materials(arch.frame["mesh"])
     assert styles.select("name", "rgba").n_unique() == 42
     # the definition meshes get their material from the bundle's envelope; the rest from the
     # root's renderMaterialProxies; 77,238 faces have neither
@@ -433,8 +434,8 @@ def test_extent_agrees_with_the_ifc_export(arch: BimDataFrame) -> None:
         on="guid",
     )
     assert len(matched) == 5412
-    ours = np.array(matched.select(pl.col("bbox").struct.unnest()).rows()) + shift
-    theirs = np.array(matched.select(pl.col("ifc_bbox").struct.unnest()).rows())
+    ours = np.array(matched.select(pl.col("bbox").ext.storage().struct.unnest()).rows()) + shift
+    theirs = np.array(matched.select(pl.col("ifc_bbox").ext.storage().struct.unnest()).rows())
     deviation = np.abs(ours - theirs).max(axis=1)
     # Revit's IFC export tessellates wall ends, openings and family instances differently
     # from the bundle, by up to 322 mm: the parapet walls, whose placed cap overruns the wall
@@ -472,8 +473,7 @@ def test_structural(structural: BimDataFrame) -> None:
     faces = style_faces(frame)
     assert faces["n_faces"].sum() == 68_714
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
-    styles = frame.select(pl.col("mesh").struct.field("styles")).drop_nulls().explode("styles")
-    assert styles.unnest("styles").select("name", "rgba").n_unique() == 5
+    assert materials(frame["mesh"]).select("name", "rgba").n_unique() == 5
     assert structural.projjson["name"] == "advanced_sample_project_str model coordinates"
 
 
@@ -494,11 +494,13 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     assert mep.projjson["type"] == "EngineeringCRS"
     # six conceptual masses with geometry of their own lie up to 77 m west and 122 m south of
     # the building, whose other elements start at x -19.4 m, y -13.7 m
-    assert extent(frame)[[0, 1]] == pytest.approx([-76774.748, -121732.265], abs=0.001)
+    # (to the 0.01 mm the positions are rounded to)
+    assert extent(frame)[[0, 1]] == pytest.approx([-76774.748, -121732.265], abs=0.01)
     building = frame.filter(pl.col("class") != "Mass")
-    assert extent(building)[[0, 1]] == pytest.approx([-19363.0, -13733.766], abs=0.001)
-    # the stair MEP_STAIR (720 faces) makes GEOS's floating-point overlay fail once;
-    # plan_outline falls back to the fixed-precision one
+    assert extent(building)[[0, 1]] == pytest.approx([-19363.0, -13733.766], abs=0.01)
+    # the stair MEP_STAIR (720 faces) made GEOS's floating-point overlay fail on its nearly
+    # coincident vertices until the reader rounded positions to 0.01 mm; the fixed-precision
+    # fallback of plan_outline is tested in test_features
     failed: list[int] = []
     union_all = shapely.union_all
 
@@ -511,13 +513,18 @@ def test_mep(mep: BimDataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(shapely, "union_all", counting)
     features = simple_features(mep)
-    assert failed == [234]  # the stair's triangles that are not slivers
+    assert failed == []
     assert features.frame["footprint"].null_count() == frame["mesh"].null_count()
     stair = features.frame.filter(pl.col("id") == MEP_STAIR)
     assert stair["name"].to_list() == ["Stairs - Massiv - Stufen Naturstein"]
-    assert len(stair["mesh"][0]["faces"]) // 3 == 720
-    outline = shapely.from_wkb(stair["footprint"][0])
-    assert outline.geom_type == "Polygon" and outline.is_valid and outline.area > 1e7
+    assert faces_by_row(stair) == {MEP_STAIR: 720}
+    outline = geometries(stair["footprint"])[0]
+    assert (
+        outline.geom_type == "MultiPolygon"
+        and len(outline.geoms) == 1
+        and outline.is_valid
+        and outline.area > 1e7
+    )
 
 
 def test_parquet_round_trip(structural: BimDataFrame, tmp_path: Path) -> None:

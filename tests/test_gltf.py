@@ -26,7 +26,8 @@ from bimpolars import (
 )
 from bimpolars.crs import as_linear_unit
 from bimpolars.gltf import _FLOAT, _UNSIGNED_INT, _UNSIGNED_SHORT, UNIT, Y_UP_ROTATION
-from tests.synthetic import SPATIAL, box, merged, model
+from bimpolars.mesh import mesh_arrays
+from tests.synthetic import SPATIAL, box, merged, mesh_rows, model, stored
 
 GREY = [0.7, 0.7, 0.7, 1.0]
 BLUE = [0.2, 0.3, 0.8, 1.0]
@@ -99,10 +100,10 @@ def corner_set(triangles: Any) -> set[tuple[float, ...]]:
 
 def mesh_corners(bdf: BimDataFrame, row_id: str) -> Any:
     """A row's triangles as (n, 3, 3) corners in metres, from the mesh column."""
-    mesh = bdf.frame.filter(pl.col("id") == row_id)["mesh"][0]
+    (mesh,) = mesh_rows(bdf.frame.filter(pl.col("id") == row_id)["mesh"])
+    assert mesh is not None
     scale = as_linear_unit(bdf.projjson).conversion_factor
-    vertices = np.asarray(mesh["vertices"]).reshape(-1, 3) * scale
-    return vertices[np.asarray(mesh["faces"]).reshape(-1, 3)]
+    return (mesh["vertices"] * scale)[mesh["faces"]]
 
 
 def sorted_triangles(triangles: Any) -> Any:
@@ -261,28 +262,37 @@ def test_element_meshes_glb_checks_its_input() -> None:
     bdf = model(SPATIAL)
     with pytest.raises(ValueError, match="mesh"):
         element_meshes_glb(bdf.with_frame(bdf.frame.drop("mesh")))
-    broken = {"id": "broken", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}
-    broken["mesh"]["styles"][0]["face_count"] = 11
-    with pytest.raises(ValueError, match="styles"):
-        element_meshes_glb(model([broken]))
-    uncoloured = {"id": "uncoloured", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}
-    uncoloured["mesh"]["styles"][0]["rgba"] = None
-    with pytest.raises(ValueError, match="rgba"):
-        element_meshes_glb(model([uncoloured]))
-    nan = {"id": "nan", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}
-    nan["mesh"]["vertices"][0] = float("nan")
-    with pytest.raises(ValueError):
-        element_meshes_glb(model([nan]))
+    slab = model([{"id": "slab", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}])
+    no_colour = pl.field("material").struct.with_fields(
+        pl.lit(None, dtype=pl.Array(pl.Float32, 4)).alias("base_color")
+    )
+    uncoloured = (
+        pl.col("mesh")
+        .ext.storage()
+        .struct.with_fields(
+            pl.field("primitives").list.eval(pl.element().struct.with_fields(no_colour))
+        )
+    )
+    with pytest.raises(ValueError, match="base_color"):
+        element_meshes_glb(BimDataFrame(slab.frame.with_columns(uncoloured), slab.crs))
 
 
-def test_a_face_outside_its_own_mesh_is_rejected() -> None:
+def test_a_mesh_is_checked_when_it_is_stored() -> None:
+    """mesh_frame refuses what a primitive cannot hold, so the mesh column never has it."""
+    broken = box(0, 0, 0, 1, 1, 1)
+    broken["styles"][0]["face_count"] = 11
+    with pytest.raises(ValueError, match="styles of a mesh cover 11 of its 12 faces"):
+        stored([broken])
+    nan = box(0, 0, 0, 1, 1, 1)
+    nan["vertices"][0] = float("nan")
+    with pytest.raises(ValueError, match="finite"):
+        stored([nan])
     # The second box has the vertices the first box's face points at, so only a per-mesh
     # check catches it
-    first = {"id": "first", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}
-    first["mesh"]["faces"][0] = 9
-    second = {"id": "second", "class": "IfcSlab", "mesh": box(2, 0, 0, 3, 1, 1)}
-    with pytest.raises(ValueError, match="outside"):
-        element_meshes_glb(model([first, second]))
+    first = box(0, 0, 0, 1, 1, 1)
+    first["faces"][0] = 9
+    with pytest.raises(ValueError, match="past its vertices"):
+        stored([first, box(2, 0, 0, 3, 1, 1)])
 
 
 def test_a_frame_without_the_class_column_writes_every_mesh() -> None:
@@ -326,6 +336,10 @@ def test_triangles_glb_writes_flat_shaded_groups() -> None:
         triangles_glb({"bad": (floor.reshape(-1, 3), (0.0, 0.0, 0.0))})
 
 
+VERTICES = 90_026
+"""The vertices of the Sixty5 structural elements' meshes, openings left out."""
+
+
 def elements(bdf: BimDataFrame) -> pl.DataFrame:
     """The rows element_meshes_glb writes, without the properties column."""
     return bdf.frame.drop("properties", strict=False).filter(
@@ -335,14 +349,12 @@ def elements(bdf: BimDataFrame) -> pl.DataFrame:
 
 def test_sixty5_structural_glb(sixty5_structural: BimDataFrame) -> None:
     rows = elements(sixty5_structural)
-    struct_ = pl.col("mesh").struct
-    counts = rows.select(
-        vertices=(struct_.field("vertices").list.len() // 3).sum(),
-        faces=(struct_.field("faces").list.len() // 3).sum(),
-    ).row(0, named=True)
-    assert counts == {"vertices": 89_740, "faces": 177_130}
-    styles = rows.select(struct_.field("styles")).explode("styles").unnest("styles")
-    assert len(styles.select("name", "rgba").unique()) == 12
+    arrays = mesh_arrays(rows["mesh"])
+    # every primitive holds the vertices of its own faces, so a vertex that faces of two
+    # styles share is there twice
+    assert (len(arrays.vertices), len(arrays.faces)) == (VERTICES, 177_130)
+    materials = arrays.materials.struct.unnest().select("name", "base_color").unique()
+    assert len(materials) == 12
     scale = as_linear_unit(sixty5_structural.projjson).conversion_factor
     assert scale == 0.001
 
@@ -361,9 +373,9 @@ def test_sixty5_structural_glb(sixty5_structural: BimDataFrame) -> None:
     assert len(loaded.faces) == 177_130
     assert len(loaded.vertices) == 3 * 177_130
     bbox = rows.select(
-        pl.col("bbox").struct.field(f).min()
+        pl.col("bbox").ext.storage().struct.field(f).min()
         if f.endswith("min")
-        else pl.col("bbox").struct.field(f).max()
+        else pl.col("bbox").ext.storage().struct.field(f).max()
         for f in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")
     ).row(0)
     low, high = y_up(bbox[:3]) * scale, y_up(bbox[3:]) * scale
@@ -374,7 +386,7 @@ def test_sixty5_structural_glb(sixty5_structural: BimDataFrame) -> None:
     primitives = indexed["meshes"][0]["primitives"]
     assert len(primitives) == 12
     position = indexed["accessors"][primitives[0]["attributes"]["POSITION"]]
-    assert position["count"] == 89_740
+    assert position["count"] == VERTICES
     assert indexed["accessors"][primitives[0]["indices"]]["componentType"] == _UNSIGNED_INT
     assert sum(indexed["accessors"][p["indices"]]["count"] for p in primitives) == 3 * 177_130
     # The same triangles either way

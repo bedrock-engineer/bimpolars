@@ -11,11 +11,12 @@ import numpy as np
 import polars as pl
 import pytest
 
-from bimpolars import MESH_DTYPE, BimDataFrame, read_speckle, version_objects
+from bimpolars import MESH_DTYPE, BimDataFrame, Mesh, read_speckle, version_objects
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import MODEL_COLUMNS
 from bimpolars.mesh import UNSTYLED_RGBA
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET, _material_style, _triangles
+from tests.synthetic import mesh_rows
 
 BOX_VERTICES = [
     [0, 0, 0],
@@ -315,16 +316,21 @@ def bundled() -> BimDataFrame:
 
 
 def row(bdf: BimDataFrame, row_id: str) -> dict[str, Any]:
-    return bdf.frame.filter(pl.col("id") == row_id).row(0, named=True)
+    """A row as a dict, its mesh as ``tests.synthetic.mesh_rows`` reads it."""
+    frame = bdf.frame.filter(pl.col("id") == row_id)
+    values = frame.row(0, named=True)
+    (values["mesh"],) = mesh_rows(frame["mesh"])
+    return values
 
 
 def face_count(mesh_row: dict[str, Any]) -> int:
-    return len(mesh_row["faces"]) // 3
+    return len(mesh_row["faces"])
 
 
 def test_columns_and_crs(bare: BimDataFrame) -> None:
     assert bare.frame.columns == list(MODEL_COLUMNS)
-    assert bare.frame.schema["mesh"] == MESH_DTYPE
+    assert isinstance(bare.frame.schema["mesh"], Mesh)
+    assert bare.frame.schema["mesh"].ext_storage() == MESH_DTYPE
     assert bare.frame.schema["class"] == pl.Categorical
     assert bare.projjson["type"] == "EngineeringCRS"
     assert bare.projjson["name"] == "Synthetic model coordinates"
@@ -354,46 +360,35 @@ def test_meshes_are_merged_scaled_and_triangulated(bare: BimDataFrame) -> None:
     wall = row(bare, "w1")
     # the quad fans into two triangles, the triangle stays, the box in metres adds 12 faces
     assert face_count(wall["mesh"]) == 2 + 1 + 12
-    assert wall["bbox"] == {
-        "xmin": 0.0,
-        "ymin": 0.0,
-        "zmin": 0.0,
-        "xmax": 2000.0,
-        "ymax": 100.0,
-        "zmax": 3000.0,
-    }
-    vertices = np.asarray(wall["mesh"]["vertices"]).reshape(-1, 3)
+    # the bounds of the stored float32 positions, within nanometres of the authored ones
+    assert wall["bbox"] == pytest.approx(
+        {"xmin": 0.0, "ymin": 0.0, "zmin": 0.0, "xmax": 2000.0, "ymax": 100.0, "zmax": 3000.0},
+        abs=1e-3,
+    )
+    vertices = wall["mesh"]["vertices"]
     assert len(vertices) == 5 + 8
-    assert vertices[5:].max() == 100.0  # the metre box, now in millimetres
+    assert vertices[5:].max() == pytest.approx(100.0)  # the metre box, now in millimetres
     column = row(bare, "col-1")
     assert face_count(column["mesh"]) == 24
-    assert column["bbox"] == {
-        "xmin": 1000.0,
-        "ymin": 0.0,
-        "zmin": 0.0,
-        "xmax": 5100.0,
-        "ymax": 100.0,
-        "zmax": 100.0,
-    }
-    faces = np.asarray(column["mesh"]["faces"]).reshape(-1, 3)
+    assert column["bbox"] == pytest.approx(
+        {"xmin": 1000.0, "ymin": 0.0, "zmin": 0.0, "xmax": 5100.0, "ymax": 100.0, "zmax": 100.0},
+        abs=1e-3,
+    )
+    faces = column["mesh"]["faces"]
     assert faces.max() == 15  # the second placement's vertices are offset
     beam = row(bare, "beam")
     assert face_count(beam["mesh"]) == 24
-    assert beam["bbox"]["zmax"] == 5100.0
+    assert beam["bbox"]["zmax"] == pytest.approx(5100.0)
 
 
 def test_nested_instance_and_metre_transform(bare: BimDataFrame) -> None:
     # def-2 holds def-1 moved by 10 mm in x; i2 places it 0.02 m = 20 mm along y
     nested = row(bare, "i2")
     assert face_count(nested["mesh"]) == 12
-    assert nested["bbox"] == {
-        "xmin": 10.0,
-        "ymin": 20.0,
-        "zmin": 0.0,
-        "xmax": 110.0,
-        "ymax": 120.0,
-        "zmax": 100.0,
-    }
+    assert nested["bbox"] == pytest.approx(
+        {"xmin": 10.0, "ymin": 20.0, "zmin": 0.0, "xmax": 110.0, "ymax": 120.0, "zmax": 100.0},
+        abs=1e-3,
+    )
 
 
 def test_a_mesh_can_be_an_element_and_an_empty_definition_gives_no_mesh(bare: BimDataFrame) -> None:
@@ -472,7 +467,8 @@ def test_an_element_without_a_material_takes_its_layers() -> None:
     frame = bdf.frame
     styles = {
         row_id: [(style["name"], style["face_count"]) for style in mesh_row["styles"]]
-        for row_id, mesh_row in frame.select("id", "mesh").iter_rows()
+        for row_id, mesh_row in zip(frame["id"], mesh_rows(frame["mesh"]), strict=True)
+        if mesh_row is not None
     }
     assert styles == {
         "g1": [("Grass", 12)],  # its layer's

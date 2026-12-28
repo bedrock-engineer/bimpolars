@@ -1,6 +1,7 @@
 """Georeferencing: the BIM CRS of a model, and moving a model to another CRS.
 
-The BIM CRS is the CRS of a model's BIM geometry columns, in its ``bim_crs`` column. Fresh from
+The BIM CRS is the CRS of a model's BIM geometry columns, named in the dtypes of its geopolars
+columns (``bbox``, ``footprint``, ``lightbim``). Fresh from
 a reader it is a plain engineering CRS: the model's own Cartesian coordinates. Georeferencing
 says where that is on earth: ``georeferenced_bim_crs`` turns a site origin and a rotation
 in a compound CRS of a projected and a vertical CRS, such as EPSG:7415 (RD New + NAP), into a
@@ -33,34 +34,56 @@ from bimpolars.crs import (
     LinearUnit,
     _linear_unit,
     as_linear_unit,
+    crs_text,
     resolve_crs,
     unit_projjson,
 )
 from bimpolars.features import _clamp_xy
 from bimpolars.frame import (
     BBOX_DTYPE,
-    MESH_DTYPE,
+    CRS_COLUMN,
     NATIVE_GEOM_DTYPE,
     SWEEP_DTYPE,
     BimDataFrame,
     as_bim_dataframe,
-    with_crs_column,
+    with_bim_crs,
 )
-from bimpolars.geoparquet import COLUMN_CRS, GEOG_COLUMN, GEOMETRY_COLUMNS
+from bimpolars.geometry import (
+    BBOX_COLUMN,
+    BIM_CRS_COLUMNS,
+    FOOTPRINT_COLUMN,
+    GEOG_COLUMN,
+    GEOG_CRS,
+    MESH_COLUMN,
+    as_wkb,
+    geometry_dtype,
+    labelled,
+)
 from bimpolars.lightbim import QA_DTYPE
+from bimpolars.mesh import mesh_arrays, placed_meshes
 
 WKB_COLUMNS: tuple[str, ...] = tuple(
-    column for column in GEOMETRY_COLUMNS if column not in COLUMN_CRS
+    column for column in BIM_CRS_COLUMNS if column not in (BBOX_COLUMN, MESH_COLUMN)
 )
-"""The WKB columns in the BIM CRS that ``to_crs`` moves, when present.
+"""The simple-feature columns in the BIM CRS that ``to_crs`` moves, when present.
 
-They are the ``bimpolars.geoparquet.GEOMETRY_COLUMNS`` without the columns in a CRS of
-their own (``bimpolars.geoparquet.COLUMN_CRS``): ``geog``, the footprints in OGC:CRS84h
-of ``with_geog``, never changes CRS.
+``footprint`` and ``lightbim``: ``geog``, the footprints in OGC:CRS84h of ``with_geog``,
+never changes CRS, ``mesh`` moves through its matrices and ``bbox`` is recomputed.
 """
 
 AFFINE_TOLERANCE = 1e-6
 """How far, in metres, a transformation may stray from an affine fit and still be affine."""
+
+ELEMENT_TOLERANCE = 1e-3
+"""How far, in metres, the matrix fitted for one element may stray before ``to_crs`` warns.
+
+``to_crs`` fits one matrix per element when the transformation is not affine over the model
+(a change of map projection, or to a geocentric CRS). A matrix moves, turns and scales but
+cannot bend, and the bend of such a transformation grows with the square of the element's size:
+fitted at its centre, the matrix of a 37 m slab moved to ECEF strays about 0.02 mm. Only an
+element of a couple of hundred metres (a tunnel, a pipeline, a terrain as one row) strays
+farther than this millimetre; ``to_crs`` keeps its matrix and warns.
+"""
 
 _PROBE_HALF_SIZE = 500.0
 """The least half size, in metres, of the cube the affine fit of ``to_crs`` probes."""
@@ -223,40 +246,58 @@ def georeferenced_bim_crs(
 def set_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     """Declares the CRS a model's coordinates are in, like ``GeoDataFrame.set_crs``.
 
-    ``bim_crs`` becomes ``crs`` on every row, also on a frame that held several CRSs, and the
-    geometry columns keep their values: ``crs`` states what they are in. Use it with the CRS
-    of ``georeferenced_bim_crs`` to georeference a model whose reader gave it a plain
-    engineering CRS, with the same length unit.
+    The geometry columns in the BIM CRS (``bbox``, ``footprint``, ``lightbim`` and ``mesh``)
+    get ``crs`` as the label of their dtype, in place of the one they had, and keep their
+    values: ``crs`` states what they are in. Use it with the CRS of ``georeferenced_bim_crs`` to
+    georeference a model whose reader gave it a plain engineering CRS, with the same length
+    unit.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): The model: a BimDataFrame, or a polars DataFrame with or
-            without ``bim_crs``.
+        bdf (BimDataFrame | pl.DataFrame): The model: a BimDataFrame, or a polars DataFrame that
+            ``bimpolars.BimDataFrame`` takes, with or without a CRS.
         crs (CRSLike): The CRS: PROJJSON, a ``pyproj.CRS``, or user input such as ``"EPSG:7415"``.
 
     Returns:
-        BimDataFrame: The same frame with ``crs`` in ``bim_crs``, as PROJJSON text (see
-        ``bimpolars.frame.with_crs_column``).
+        BimDataFrame: The same frame with ``crs`` as the CRS of its geometry columns, as
+        PROJJSON text (see ``bimpolars.crs.crs_text``).
 
     Raises:
         ValueError: If pyproj cannot read ``crs``, or it does not have three axes.
+        ValueError: If ``crs`` is geographic and the frame has a mesh.
+        ValueError: As ``bimpolars.BimDataFrame`` raises it, for a frame without geometry columns.
     """
     parsed, projjson = resolve_crs(crs)
     _check_3d(parsed)
     frame = bdf.frame if isinstance(bdf, BimDataFrame) else bdf
-    return BimDataFrame(with_crs_column(frame, projjson))
+    if parsed.is_geographic and MESH_COLUMN in frame.columns and frame[MESH_COLUMN].count():
+        raise ValueError(
+            f"a mesh cannot be in {parsed.name!r}: its matrices place metres, and no viewer "
+            "draws a mesh in degrees"
+        )
+    if CRS_COLUMN in frame.columns:
+        frame = frame.drop(CRS_COLUMN)
+    return BimDataFrame(with_bim_crs(frame, crs_text(projjson)))
 
 
 def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     """Moves a model to another CRS, like ``GeoDataFrame.to_crs``.
 
     One pyproj transformation from the BIM CRS to ``crs`` moves every coordinate of the
-    geometry columns together, and ``bim_crs`` becomes ``crs``: the ``mesh`` vertices, the
-    WKB columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``), and ``elevation``,
-    the level of each storey, taken at the plan centre of the model. ``bbox`` is recomputed
-    from the moved meshes; a frame without a ``mesh`` column gets the axis-aligned bounds of
-    the moved corners of each box instead, which still covers the moved geometry (loosely,
-    under a rotation). The model's length unit becomes the target's: a model in millimetres moved to
-    EPSG:7415 is in metres.
+    geometry columns together, and ``crs`` becomes the CRS of their dtypes: the ``mesh``, the
+    columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``), and ``elevation``, the level of
+    each storey, taken at the plan centre of the model. ``bbox`` is recomputed from the moved
+    meshes; a frame without a ``mesh`` column gets the axis-aligned bounds of the moved corners
+    of each box instead, which still covers the moved geometry (loosely, under a rotation). The
+    model's length unit becomes the target's: a model in millimetres moved to EPSG:7415 is in
+    metres.
+
+    A ``mesh`` moves through the matrix of each row, and keeps its positions, so that the
+    shapes a model repeats stay equal. When the transformation is affine over the model (see
+    ``affine_transformation``), its matrix is composed onto every row's. When it is not (a
+    change of map projection, or to a geocentric CRS such as EPSG:4978), every element gets a
+    matrix of its own, fitted to the transformation around it, and a warning counts the elements
+    too large for that (``ELEMENT_TOLERANCE``). A mesh never goes to a geographic CRS: no
+    viewer draws a mesh in degrees.
 
     ``native_geom``, the sweeps a reader placed in the BIM CRS
     (``bimpolars.NATIVE_GEOM_DTYPE``), survives only an affine transformation (to the
@@ -270,12 +311,13 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     determinant of its 3x3 part, exact for the similarity of a georeferenced BIM CRS), and
     nulled when the transformation is not affine.
 
-    A model whose ``bim_crs`` holds more than one CRS is refused: one transformation for rows
-    that start in different CRSs would put some of them in the wrong place. Move each CRS's
-    rows on their own, for example over ``bdf.group_by("bim_crs")``. A model without rows comes
-    back as it is: it has no coordinates to move, and no CRS to move them from. A plain
+    A model without rows comes back in ``crs``: it has no coordinates to move. A plain
     engineering CRS is not georeferenced, so pyproj knows no transformation from it:
     ``set_crs`` a georeferenced BIM CRS first.
+
+    pyproj does the coordinate maths rather than ``geopolars.to_crs``: the PROJ that geopolars
+    bundles reads no GeoTIFF grids (the NSGI grids of RDNAPTRANS2018 among them), and a direct
+    transformation of a georeferenced BIM CRS meets the ordering issue of the next paragraph.
 
     The transformation from or to a derived CRS, such as the compound of
     ``georeferenced_bim_crs``, goes through its base CRS, so that PROJ's geodetic steps
@@ -285,35 +327,37 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
     operation.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): The model, in one CRS pyproj can transform from: a
+        bdf (BimDataFrame | pl.DataFrame): The model, in a CRS pyproj can transform from: a
             georeferenced BIM CRS of ``georeferenced_bim_crs``, or any other georeferenced CRS. A
-            polars DataFrame with ``bim_crs`` works too.
+            polars DataFrame that ``bimpolars.BimDataFrame`` takes works too.
         crs (CRSLike): The target CRS: PROJJSON, a ``pyproj.CRS``, or user input such as
             ``"EPSG:7415"`` or ``"OGC:CRS84h"``. It must have three axes, so that the meshes
             keep one unit per axis: ``"EPSG:28992"`` is refused, ``"EPSG:7415"`` works.
 
     Returns:
-        BimDataFrame: The model in ``crs``, with the geometry columns moved and ``crs`` in
-        ``bim_crs``.
+        BimDataFrame: The model in ``crs``, with the geometry columns moved and labelled ``crs``.
 
     Raises:
-        ValueError: If the model has rows and ``bim_crs`` does not hold exactly one CRS.
         ValueError: If pyproj knows no transformation from the BIM CRS to ``crs``.
         ValueError: If ``crs`` does not have three axes, or a coordinate does not transform.
-        TypeError: If a column of ``WKB_COLUMNS`` is not Binary.
+        ValueError: If ``crs`` is geographic and the frame has a mesh.
         TypeError: If ``native_geom`` is not ``NATIVE_GEOM_DTYPE`` and the transformation is affine.
         TypeError: If ``lightbim_qa`` is not ``bimpolars.lightbim.QA_DTYPE``.
     """
     bdf = as_bim_dataframe(bdf)
     if not len(bdf):
-        _check_3d(resolve_crs(crs)[0])
-        return bdf
+        parsed, projjson = resolve_crs(crs)
+        _check_3d(parsed)
+        return BimDataFrame(with_bim_crs(bdf.frame, crs_text(projjson)))
     transformer, source, target, projjson = _prepare(bdf, crs)
-    frame = bdf.frame
+    frame = as_wkb(bdf.frame)
     columns: list[pl.Series] = []
     bbox: pl.Series | None = None
+    matrix: np.ndarray[Any, np.dtype[np.float64]] | None = None
+    if {"mesh", "native_geom", "lightbim_qa"} & set(frame.columns):
+        matrix = _affine_matrix(transformer, source, target, frame)
     if "mesh" in frame.columns:
-        mesh, bbox = _transform_meshes(frame["mesh"], transformer)
+        mesh, bbox = _transform_meshes(frame["mesh"], transformer, source, target, matrix)
         columns.append(mesh)
         if "bbox" in frame.columns:
             columns.append(bbox)
@@ -328,9 +372,6 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
             if bbox is not None and "bbox" in frame.columns:
                 moved = _clamp_to_bbox(moved, bbox)
             columns.append(moved)
-    matrix: np.ndarray[Any, np.dtype[np.float64]] | None = None
-    if "native_geom" in frame.columns or "lightbim_qa" in frame.columns:
-        matrix = _affine_matrix(transformer, source, target, frame)
     if "native_geom" in frame.columns:
         if matrix is None:
             columns.append(pl.Series("native_geom", [None] * len(frame), dtype=pl.Null))
@@ -343,7 +384,10 @@ def to_crs(bdf: BimDataFrame | pl.DataFrame, crs: CRSLike) -> BimDataFrame:
             )
     if "lightbim_qa" in frame.columns:
         columns.append(_scale_deviations(frame["lightbim_qa"], matrix))
-    return BimDataFrame(with_crs_column(frame.with_columns(columns), projjson))
+    result = frame.with_columns(columns)
+    if GEOG_COLUMN in result.columns:
+        result = result.with_columns(labelled(result, GEOG_COLUMN, GEOG_CRS))
+    return BimDataFrame(with_bim_crs(result, crs_text(projjson)))
 
 
 def _scale_deviations(
@@ -423,10 +467,10 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
     """Adds ``geog``: the ``footprint`` of every row in OGC:CRS84h, for GeoJSON and the web.
 
     ``geog`` is the footprint moved to longitude and latitude in degrees and ellipsoidal height
-    in metres on WGS 84 (``bimpolars.crs.CRS84H``), as ISO WKB in a Binary column: a
-    ``POLYGON Z`` or ``MULTIPOLYGON Z``, null exactly when ``footprint`` is, and ``POLYGON Z
-    EMPTY`` where the footprint is. That is the CRS GeoJSON (RFC 7946) means by its
-    coordinates, so the column exports to GeoJSON as it is, and
+    in metres on WGS 84, a ``geopolars.MultiPolygonXYZ`` labelled with ``bimpolars.crs.CRS84H``:
+    null exactly when ``footprint`` is, and ``MULTIPOLYGON Z EMPTY`` where the footprint is.
+    That is the CRS GeoJSON (RFC 7946) means by its coordinates, so the column exports to
+    GeoJSON as it is, and
     ``bimpolars.geoparquet.geo_metadata`` makes it the primary geometry column of the
     written GeoParquet, with ``bimpolars.crs.CRS84H`` as its CRS. The model keeps its own
     CRS and its ``footprint`` next to it, and ``to_crs`` leaves ``geog`` as it is;
@@ -443,18 +487,15 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
         bdf (BimDataFrame | pl.DataFrame): The model with its ``footprint`` column (see
             ``bimpolars.simple_features``), in one georeferenced CRS: the georeferenced BIM CRS of
             ``georeferenced_bim_crs``, set with ``set_crs``, or any CRS pyproj can transform to WGS
-            84. A polars DataFrame with ``bim_crs`` works too, and a model without rows needs no
-            CRS.
+            84. A polars DataFrame that ``bimpolars.BimDataFrame`` takes works too.
 
     Returns:
         BimDataFrame: The model with ``geog`` added (or replaced), in the same CRS.
 
     Raises:
         ValueError: If the frame has no ``footprint`` column.
-        ValueError: If the frame has rows and ``bim_crs`` does not hold exactly one CRS.
         ValueError: If pyproj knows no transformation from the BIM CRS to WGS 84.
         ValueError: If a coordinate does not transform.
-        TypeError: If ``footprint`` is not Binary.
     """
     bdf = as_bim_dataframe(bdf)
     frame = bdf.frame
@@ -463,10 +504,12 @@ def with_geog(bdf: BimDataFrame | pl.DataFrame) -> BimDataFrame:
             "with_geog needs the footprint column: add it with bimpolars.simple_features first"
         )
     if not len(frame):
-        return BimDataFrame(frame.with_columns(pl.Series(GEOG_COLUMN, [], dtype=pl.Binary)))
+        empty = pl.Series(GEOG_COLUMN, [], dtype=geometry_dtype(GEOG_COLUMN, GEOG_CRS))
+        return BimDataFrame(frame.with_columns(empty))
     transformer, _, _, _ = _prepare(bdf, CRS84H)
-    geog = _transform_wkb(frame["footprint"], transformer).alias(GEOG_COLUMN)
-    return BimDataFrame(frame.with_columns(geog))
+    footprint = as_wkb(frame.select(FOOTPRINT_COLUMN))[FOOTPRINT_COLUMN]
+    geog = _transform_wkb(footprint, transformer).alias(GEOG_COLUMN).to_frame()
+    return BimDataFrame(frame.with_columns(geog.select(labelled(geog, GEOG_COLUMN, GEOG_CRS))))
 
 
 def affine_transformation(
@@ -493,7 +536,7 @@ def affine_transformation(
         ValueError: As ``to_crs`` raises it.
     """
     transformer, source, target, _ = _prepare(bdf, crs)
-    return _affine_matrix(transformer, source, target, bdf.frame)
+    return _affine_matrix(transformer, source, target, as_wkb(bdf.frame))
 
 
 def linearized_site_to_ecef(crs: CRSLike) -> np.ndarray[Any, np.dtype[np.float64]]:
@@ -694,54 +737,86 @@ def _transform_points(
     return moved
 
 
-def _transform_meshes(mesh: pl.Series, transformer: _Transformation) -> tuple[pl.Series, pl.Series]:
-    """Moves every vertex of a ``mesh`` column; gives the new column and its ``bbox``."""
-    vertices = mesh.struct.field("vertices")
-    counts = vertices.list.len().fill_null(0).cast(pl.Int64).to_numpy()
-    flat = vertices.explode().drop_nulls().to_numpy()
-    if len(flat) != counts.sum():
-        raise ValueError("a mesh has null vertex coordinates")
-    moved = _transform_points(transformer, flat.reshape(-1, 3))
-    rows = np.repeat(np.arange(len(mesh)), counts // 3)
-    index = pl.DataFrame({"row": np.arange(len(mesh))})
-    coordinates = pl.DataFrame({"row": np.repeat(rows, 3), "v": moved.ravel()})
-    rebuilt = index.join(
-        coordinates.group_by("row", maintain_order=True).agg(pl.col("v")),
-        on="row",
-        how="left",
-        maintain_order="left",
-    )["v"].fill_null([])
-    new_mesh = (
-        pl.DataFrame([mesh.alias("mesh"), rebuilt.alias("vertices")])
-        .select(
-            pl.when(pl.col("mesh").is_null())
-            .then(None)
-            .otherwise(
-                pl.struct(
-                    pl.col("vertices"),
-                    pl.col("mesh").struct.field("faces"),
-                    pl.col("mesh").struct.field("styles"),
-                )
-            )
-            .alias("mesh")
-        )["mesh"]
-        .cast(MESH_DTYPE)
-    )
-    points = pl.DataFrame({"row": rows, "x": moved[:, 0], "y": moved[:, 1], "z": moved[:, 2]})
-    bounds = index.join(
-        points.group_by("row", maintain_order=True).agg(
-            xmin=pl.col("x").min(),
-            ymin=pl.col("y").min(),
-            zmin=pl.col("z").min(),
-            xmax=pl.col("x").max(),
-            ymax=pl.col("y").max(),
-            zmax=pl.col("z").max(),
-        ),
-        on="row",
-        how="left",
-        maintain_order="left",
-    )
-    return new_mesh, _bbox_series(bounds)
+def _transform_meshes(
+    mesh: pl.Series,
+    transformer: _Transformation,
+    source: pyproj.CRS,
+    target: pyproj.CRS,
+    matrix: np.ndarray[Any, np.dtype[np.float64]] | None,
+) -> tuple[pl.Series, pl.Series]:
+    """Moves a ``mesh`` column through its matrices; gives the new column and its ``bbox``.
+
+    The positions stay as they are, so the shapes a model repeats stay equal. An affine
+    transformation (``matrix``) is composed onto every row's matrix. Otherwise every element
+    gets a matrix of its own, fitted to the transformation at the corners of a box around it
+    (its bounds, at least a metre each way); a warning counts the elements where that fit strays
+    more than ``ELEMENT_TOLERANCE`` from PROJ.
+    """
+    has_mesh = mesh.is_not_null().to_numpy()
+    if not has_mesh.any():
+        empty = pl.DataFrame({field: [None] * len(mesh) for field in _BBOX_FIELDS})
+        return mesh, _bbox_series(empty.cast(pl.Float64))
+    if target.is_geographic:
+        raise ValueError(
+            f"to_crs cannot move a mesh to {target.name!r}: no viewer draws a mesh in degrees. "
+            "Use bimpolars.with_geog for maps, or a geocentric CRS such as EPSG:4978 for a "
+            "3D globe"
+        )
+    meshes = mesh.filter(pl.Series(has_mesh))
+    old = _row_matrices(meshes)
+    if matrix is not None:
+        moved = placed_meshes(meshes, matrix[None, :, :] @ old)
+    else:
+        moved = _fitted_meshes(meshes, old, transformer, source, target)
+    positions = np.full(len(mesh), None, dtype=object)
+    positions[has_mesh] = np.arange(int(has_mesh.sum()))
+    gather = pl.Series(positions.tolist(), dtype=pl.UInt32)
+    bounds = moved["bbox"].gather(gather).struct.unnest()
+    return moved["mesh"].gather(gather).alias("mesh"), _bbox_series(bounds)
+
+
+def _fitted_meshes(
+    meshes: pl.Series,
+    old: np.ndarray[Any, np.dtype[np.float64]],
+    transformer: _Transformation,
+    source: pyproj.CRS,
+    target: pyproj.CRS,
+) -> pl.DataFrame:
+    """Moves meshes by one matrix per element, fitted where the element is; see the caller."""
+    arrays = mesh_arrays(meshes)
+    starts = arrays.vertex_offsets[:-1]
+    low = np.minimum.reduceat(arrays.vertices, starts)
+    high = np.maximum.reduceat(arrays.vertices, starts)
+    centre = (low + high) / 2
+    least = 1.0 / source.axis_info[0].unit_conversion_factor  # a metre, in the source unit
+    half = np.maximum((high - low) / 2, least)
+    signs = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    offsets = np.concatenate([np.zeros((len(meshes), 1, 3)), half[:, None, :] * signs], axis=1)
+    moved = _transform_points(transformer, (centre[:, None, :] + offsets).reshape(-1, 3))
+    moved = moved.reshape(len(meshes), 9, 3)
+    design = np.concatenate([offsets, np.ones((len(meshes), 9, 1))], axis=2)
+    fit = np.linalg.pinv(design) @ moved  # (rows, 4, 3): least squares, every row at once
+    factors = np.array([axis.unit_conversion_factor for axis in target.axis_info])
+    residual = (np.abs(design @ fit - moved) * factors).max(axis=(1, 2))
+    fitted = np.tile(np.eye(4), (len(meshes), 1, 1))
+    fitted[:, :3, :3] = fit[:, :3].transpose(0, 2, 1)
+    fitted[:, :3, 3] = fit[:, 3] - np.einsum("rij,rj->ri", fitted[:, :3, :3], centre)
+    strays = residual > ELEMENT_TOLERANCE
+    if strays.any():
+        warnings.warn(
+            f"{int(strays.sum())} of {len(meshes)} meshes are too large for one matrix to "
+            f"follow the transformation to {target.name!r}: their vertices are up to "
+            f"about {residual.max() * 1000:.1f} mm off",
+            UserWarning,
+            stacklevel=4,
+        )
+    return placed_meshes(meshes, fitted @ old)
+
+
+def _row_matrices(meshes: pl.Series) -> np.ndarray[Any, np.dtype[np.float64]]:
+    """The 4x4 matrix of every row of a ``mesh`` column without nulls."""
+    columns = meshes.struct.field("matrix").to_numpy().reshape(-1, 4, 4)
+    return np.ascontiguousarray(columns.transpose(0, 2, 1))  # glTF's column-major order
 
 
 def _transform_bboxes(bbox: pl.Series, transformer: _Transformation) -> pl.Series:

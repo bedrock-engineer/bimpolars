@@ -3,8 +3,9 @@
 A BIM model lives in its own Cartesian coordinates. Until it is georeferenced, that is a plain
 EngineeringCRS (https://proj.org/en/stable/specifications/projjson.html): three axes in the
 model's length unit, without a relation to the earth. A ``bimpolars.BimDataFrame`` stores
-its CRS as PROJJSON text in its ``bim_crs`` column, which is what goes into the GeoParquet and
-glTF metadata; a CRS goes in in any form pyproj reads (``CRSLike``).
+its CRS as PROJJSON text (``crs_text``) in the dtypes of its geopolars geometry columns, which
+is what goes into the GeoParquet and glTF metadata; a CRS goes in in any form pyproj reads
+(``CRSLike``).
 """
 
 from __future__ import annotations
@@ -244,6 +245,21 @@ def _linear_unit(crs: CRSLike | BimDataFrame) -> LinearUnit:
     if unit.get("type") != "LinearUnit":
         raise ValueError(f"the CRS axis unit is a {unit.get('type')}, not a LinearUnit")
     return LinearUnit(str(unit["name"]), float(unit["conversion_factor"]))
+
+
+def crs_text(projjson: Mapping[str, Any]) -> str:
+    """The text a geometry column's dtype holds for a CRS: its PROJJSON, compact.
+
+    geopolars compares CRSs by their text, so bimpolars writes one CRS one way: the same
+    PROJJSON always gives the same text, and models in one CRS stack.
+
+    Args:
+        projjson (Mapping[str, Any]): The CRS as PROJJSON.
+
+    Returns:
+        str: The JSON text, without spaces.
+    """
+    return json.dumps(projjson, separators=(",", ":"))
 
 
 def resolve_crs(crs: CRSLike) -> tuple[pyproj.CRS, dict[str, Any]]:

@@ -6,8 +6,10 @@ plane it bears on, anything else to its footprint at the height of its centre of
 ``bimpolars.simple_features`` with ``lightbim=True`` adds that reduction next to the
 footprint, in the three columns of ``LIGHTBIM_COLUMNS``:
 
-- ``lightbim``: the reduction as ISO WKB with Z in the BIM CRS (``LIGHTBIM_DTYPE``): a
-  ``LINESTRING Z`` for a curve member, a ``POLYGON Z`` or ``MULTIPOLYGON Z`` for the others.
+- ``lightbim``: the reduction as ISO WKB with Z, in a ``geopolars.Wkb`` column labelled
+  with the BIM CRS (``LIGHTBIM_DTYPE``): a ``LINESTRING Z`` for a curve member, a
+  ``POLYGON Z`` or ``MULTIPOLYGON Z`` for the others. No native geopolars type holds lines
+  and polygons in one column, so decode the kind you want with ``geopolars.from_wkb``.
 - ``lightbim_kind`` (``KIND_DTYPE``): ``member`` (curve, surface, support or mass, which
   sets the geometry), ``role`` (beam, column, brace, pile, slab, wall, plate, roof, footing,
   raft, stair or ramp) and ``load_bearing``.
@@ -35,13 +37,15 @@ from __future__ import annotations
 import math
 from typing import Any, NamedTuple
 
+import geopolars as geo
 import numpy as np
 import numpy.typing as npt
 import polars as pl
 import shapely
 
 from bimpolars.features import _clamp_xy, plan_outline
-from bimpolars.frame import NATIVE_GEOM_DTYPE, BimDataFrame, as_bim_dataframe
+from bimpolars.frame import NATIVE_GEOM_DTYPE, BimDataFrame, as_bim_dataframe, bim_crs_text
+from bimpolars.geometry import LIGHTBIM_COLUMN, geometry_dtype, wkb_values
 from bimpolars.mesh import mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET
 
@@ -72,8 +76,9 @@ KIND_DTYPE = pl.Struct({"member": MEMBER_DTYPE, "role": ROLE_DTYPE, "load_bearin
 QA_DTYPE = pl.Struct({"rule": pl.String, "source": pl.String, "deviation": pl.Float64})
 """The dtype of ``lightbim_qa``."""
 
-LIGHTBIM_DTYPE = pl.Binary
-"""The dtype of ``lightbim``: ISO WKB with Z coordinates."""
+LIGHTBIM_DTYPE = geo.Wkb
+"""The geopolars type of ``lightbim``, ISO WKB with Z coordinates, labelled with the BIM CRS:
+``LIGHTBIM_DTYPE(crs=bimpolars.crs.crs_text(bdf.projjson))`` is its dtype."""
 
 LIGHTBIM_COLUMNS: tuple[str, ...] = ("lightbim", "lightbim_kind", "lightbim_qa")
 """The columns ``lightbim_features`` adds, in order."""
@@ -207,6 +212,7 @@ def lightbim_features(
     missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
     if missing:
         raise ValueError(f"the LightBIM reduction needs the columns {', '.join(missing)}")
+    crs = bim_crs_text(frame)
     decided = _decide(frame, kind)
     members = decided["member"].to_list()
     roles = decided["role"].to_list()
@@ -217,11 +223,11 @@ def lightbim_features(
     arrays = mesh_arrays(frame["mesh"])
     boxes = np.column_stack(
         [
-            frame["bbox"].struct.field(field).to_numpy()
+            frame["bbox"].ext.storage().struct.field(field).to_numpy()
             for field in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")
         ]
     )
-    footprints = frame["footprint"].to_list()
+    footprints = wkb_values(frame["footprint"])
 
     geometries: list[bytes | None] = [None] * len(frame)
     kinds: list[dict[str, Any] | None] = [None] * len(frame)
@@ -253,7 +259,9 @@ def lightbim_features(
         }
     return pl.DataFrame(
         [
-            pl.Series("lightbim", geometries, dtype=LIGHTBIM_DTYPE),
+            pl.Series(LIGHTBIM_COLUMN, geometries, dtype=pl.Binary).ext.to(
+                geometry_dtype(LIGHTBIM_COLUMN, crs)
+            ),
             pl.Series("lightbim_kind", kinds, dtype=KIND_DTYPE),
             pl.Series("lightbim_qa", qa, dtype=QA_DTYPE),
         ]
@@ -341,7 +349,11 @@ def _plan(footprint: bytes | None) -> shapely.Geometry:
     """A row's footprint in 2D: the plan outline its support or mass lies flat in."""
     if footprint is None:  # simple_features gives every row with a mesh a footprint
         return shapely.Polygon()
-    return shapely.force_2d(shapely.from_wkb(footprint))
+    plan = shapely.force_2d(shapely.from_wkb(footprint))
+    if isinstance(plan, shapely.MultiPolygon) and len(plan.geoms) == 1:
+        # A footprint is a multipolygon; one of a single part lies flat as that polygon
+        return plan.geoms[0]
+    return plan
 
 
 def _decide(frame: pl.DataFrame, kind: pl.Expr | None) -> pl.DataFrame:
