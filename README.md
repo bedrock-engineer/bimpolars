@@ -155,8 +155,9 @@ from the test data (`bimpolars.data`):
 
 - [`sixty5_geobim.py`](examples/sixty5_geobim.py): the Sixty5 structural IFC (Strijp-S,
   Eindhoven). It reads the IFC, defines a georeferenced BIM CRS on RD New + NAP, adds
-  footprints, LightBIM features and `geog`, and shows the model on a map, in specklewidgets'
-  GeoSpeckleViewer among the 3D BAG, and on the globe in CesiumJS.
+  footprints, LightBIM features and `geog`, and shows the model on a map, in
+  [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) among the 3D BAG, and on the globe in
+  CesiumJS.
 - [`rvt_advanced_sample_geobim.py`](examples/rvt_advanced_sample_geobim.py): Autodesk's Revit
   Advanced Sample Project (architecture, structure, MEP and the IFC export), as Speckle
   published it. It reads each version with `read_speckle`, lines the models up on their survey
@@ -168,11 +169,6 @@ Run one from a checkout, in a sandbox that its header sets up:
 ```sh
 uvx marimo edit --sandbox examples/sixty5_geobim.py
 ```
-
-Both notebooks install an older bimpolars from GitHub, because specklewidgets can't draw the plain
-DataFrames of this one. So their code still has a `BimDataFrame` class, with `bimdf.crs` instead of
-`bim.bim_crs(bimdf)`. They'll use this version once
-[kijkdoos](https://github.com/bedrock-engineer/kijkdoos) replaces specklewidgets in them.
 
 ## Guide
 
