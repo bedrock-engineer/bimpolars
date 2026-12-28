@@ -1,9 +1,9 @@
 # The frame: rows and columns
 
-A BIM DataFrame is a plain polars DataFrame with one row per element (#66 dropped the
-`BimDataFrame` class that wrapped it; joost chose "BIM DataFrame" as the name in words, plain
-"DataFrame" where the rules don't matter). Its geometry columns are geopolars dtypes, and `bimpolars.Mesh`, that name
-the BIM CRS. `src/bimpolars/frame.py` reads it as a `pyproj.CRS` (`bim_crs`, public), as text
+A BIM DataFrame is a plain polars DataFrame with one row per element, an `id` and one BIM CRS
+(#66; bimpolars has no class for it). Write "BIM DataFrame" in words where a text relies on those
+rules and plain "DataFrame" elsewhere (joost). Its geometry columns are geopolars dtypes, and
+`bimpolars.Mesh`, that name the BIM CRS. `src/bimpolars/frame.py` reads it as a `pyproj.CRS` (`bim_crs`, public), as text
 (`bim_crs_text`) and as PROJJSON (`bim_projjson`). The readers fill the columns in
 `MODEL_COLUMNS`; `simple_features` adds the `FEATURE_COLUMNS` ([features.md](features.md)),
 `lightbim=True` the `LIGHTBIM_COLUMNS` ([lightbim.md](lightbim.md)) and `geobim.with_geog`
