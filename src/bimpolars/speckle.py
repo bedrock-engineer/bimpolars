@@ -1,4 +1,4 @@
-"""Reads a Speckle version into a BimDataFrame from its v3 objects, without specklepy.
+"""Reads a Speckle version into a DataFrame from its v3 objects, without specklepy.
 
 A Speckle version is a graph of JSON objects: a root ``Collection`` whose ``__closure`` lists
 every object underneath it, DataObjects with a ``displayValue`` of Meshes, long
@@ -7,7 +7,7 @@ of an ``InstanceDefinitionProxy`` (listed on the root) with a 4x4 transform. Tho
 come from a Speckle server, or from a bundle (the Parquet tables a Revit or IFC file is
 converted to) built into v3 objects with specklepy. ``version_objects`` reads one
 version's objects from a local copy; ``read_speckle`` turns them into a
-``BimDataFrame``, expanding the instances, and reads the Revit categories,
+DataFrame, expanding the instances, and reads the Revit categories,
 parameters and levels from the version's bundle when one is given. Nothing here needs
 specklepy; ``bimpolars.bundle`` (the ``[speckle]`` extra) does, to build the objects this
 module reads from a bundle on disk.
@@ -28,8 +28,8 @@ import polars as pl
 
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.data import fetch_bundle
-from bimpolars.frame import BimDataFrame
-from bimpolars.mesh import UNSTYLED, Mesh, Style, mesh_frame, styled_mesh
+from bimpolars.frame import model_frame
+from bimpolars.mesh import UNSTYLED, SourceMesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import properties_series
 
 type SpeckleObject = dict[str, Any]
@@ -192,8 +192,8 @@ def read_speckle(
     bundle: Bundle | None = None,
     *,
     name: str | None = None,
-) -> BimDataFrame:
-    """Reads the v3 objects of a Speckle version into a BimDataFrame, one row per element.
+) -> pl.DataFrame:
+    """Reads the v3 objects of a Speckle version into a DataFrame, one row per element.
 
     The elements are the objects under the root's ``elements`` (through nested collections),
     except the collections themselves and the objects that belong to an instance definition:
@@ -264,7 +264,7 @@ def read_speckle(
             default.
 
     Returns:
-        BimDataFrame: The model as a BimDataFrame.
+        pl.DataFrame: The model, a BIM DataFrame.
 
     Raises:
         ValueError: If the objects have no root, or name a unit this module does not know.
@@ -296,7 +296,7 @@ def read_speckle(
     if info is not None and info.placement_source:
         datum = _PLACEMENT_SOURCES.get(info.placement_source, info.placement_source)
     crs = engineering_crs(f"{model_name} model coordinates", unit=unit, datum=datum)
-    return BimDataFrame(_frame(list(rows.values()), info, unit), crs)
+    return model_frame(_frame(list(rows.values()), info, unit), crs)
 
 
 class _Row:
@@ -318,9 +318,13 @@ type _Part = tuple[
     np.ndarray[Any, np.dtype[np.float64]],
     np.ndarray[Any, np.dtype[np.int64]],
     Style | None,
+    np.ndarray[Any, np.dtype[np.float64]] | None,
 ]
-"""A piece of a row's mesh: ``(n, 3)`` vertices in model units, ``(m, 3)`` faces and its
-style, None when the mesh has none of its own."""
+"""A piece of a row's mesh: ``(n, 3)`` vertices in model units, ``(m, 3)`` faces, its style
+(None when the mesh has none of its own) and the 4x4 matrix that places the vertices in the
+model, None when they are in model coordinates already. An instance's parts keep their
+definition's coordinates and get the instance's transform as their matrix, so that every
+instance of one definition has the same vertices."""
 
 
 class _Reader:
@@ -452,7 +456,9 @@ class _Reader:
             # be listed: the mesh counts once
             if mesh_id not in row.mesh_ids:
                 row.mesh_ids.add(mesh_id)
-                row.parts.append(part if part[2] is not None else (part[0], part[1], fallback))
+                row.parts.append(
+                    part if part[2] is not None else (part[0], part[1], fallback, part[3])
+                )
 
     def object_parts(self, obj: Mapping[str, Any]) -> list[tuple[str, _Part]]:
         """The meshes of an object, by id: itself when it is a mesh, else its displayValue."""
@@ -491,7 +497,7 @@ class _Reader:
             match = _DEFINITION_GEOMETRY.match(app_id)
             if match:
                 style = self.geometry_styles.get(int(match.group("index")))
-        return (vertices, faces, style)
+        return (vertices, faces, style, None)
 
     def scale(self, units: Any) -> float:
         """The factor from an object's ``units`` to the model unit."""
@@ -539,10 +545,10 @@ class _Reader:
             fallback = self.materials.get(app_id) or self.materials.get(_row_key(instance))
         if fallback is None:
             fallback = layer_style
-        parts = []
-        for vertices, faces, style in self.definition_parts(definition_id, active):
-            moved = vertices @ matrix[:3, :3].T + matrix[:3, 3]
-            parts.append((moved, faces, style if style is not None else fallback))
+        parts: list[_Part] = []
+        for vertices, faces, style, placement in self.definition_parts(definition_id, active):
+            placed = matrix if placement is None else matrix @ placement
+            parts.append((vertices, faces, style if style is not None else fallback, placed))
         return parts
 
 
@@ -786,7 +792,7 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
     containers: list[str | None] = []
     elevations: list[float | None] = []
     fields: list[dict[str, dict[str, Any]]] = []
-    meshes: list[Mesh] = []
+    meshes: list[SourceMesh] = []
     positions: list[int | None] = []
     if info is not None:
         level_scale = 1.0
@@ -843,7 +849,7 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             elevations.append(None)
             fields.append(dict(info.fields.get(app_id, {})))
             positions.append(None)
-    geometry = mesh_frame(meshes)
+    geometry = mesh_frame(meshes, unit=unit.conversion_factor)
     gather = pl.Series(positions, dtype=pl.UInt32)
     return pl.DataFrame(
         [
@@ -860,17 +866,29 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
     )
 
 
-def _row_mesh(parts: list[_Part]) -> Mesh | None:
-    """Merges a row's parts into one mesh with its faces sorted by style."""
+def _row_mesh(parts: list[_Part]) -> SourceMesh | None:
+    """Merges a row's parts into one mesh with its faces sorted by style.
+
+    When every part has the same matrix (the parts of one instance), the mesh keeps the
+    definition's coordinates with that matrix as its placement; otherwise every part is
+    placed in model coordinates first.
+    """
     if not parts:
         return None
+    matrices = [part[3] for part in parts]
+    first = matrices[0]
+    shared = first is not None and all(
+        matrix is not None and np.array_equal(matrix, first) for matrix in matrices
+    )
     styles: list[Style] = []
     style_index: dict[Style, int] = {}
     vertex_blocks = []
     face_blocks = []
     id_blocks = []
     offset = 0
-    for vertices, faces, style in parts:
+    for vertices, faces, style, matrix in parts:
+        if matrix is not None and not shared:
+            vertices = vertices @ matrix[:3, :3].T + matrix[:3, 3]
         key = style if style is not None else UNSTYLED
         if key not in style_index:
             style_index[key] = len(styles)
@@ -880,7 +898,11 @@ def _row_mesh(parts: list[_Part]) -> Mesh | None:
         id_blocks.append(np.full(len(faces), style_index[key], dtype=np.int64))
         offset += len(vertices)
     return styled_mesh(
-        np.vstack(vertex_blocks), np.vstack(face_blocks), np.concatenate(id_blocks), styles
+        np.vstack(vertex_blocks),
+        np.vstack(face_blocks),
+        np.concatenate(id_blocks),
+        styles,
+        matrix=first if shared else None,
     )
 
 

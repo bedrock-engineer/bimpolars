@@ -1,8 +1,8 @@
-"""Binary glTF (glb) of a BimDataFrame's meshes, one primitive and material per style.
+"""Binary glTF (glb) of a DataFrame's meshes, one primitive per material.
 
 glTF 2.0 is what CesiumJS, three.js, Blender and most 3D viewers load: triangle meshes in
 metres with the y-axis up. ``element_meshes_glb`` writes the meshes of a
-``BimDataFrame`` as one glb, the faces grouped by style into one primitive
+DataFrame as one glb, the faces grouped by material into one primitive
 each, and ``triangles_glb`` writes any triangles in metres the same way. Both keep the
 model's z-up coordinates in the vertex data and turn the scene y-up with a rotation on the root
 node (``Y_UP_ROTATION``), so a reader that applies node transforms shows the model upright
@@ -22,7 +22,8 @@ import numpy.typing as npt
 import polars as pl
 
 from bimpolars.crs import _linear_unit
-from bimpolars.frame import BimDataFrame, as_bim_dataframe
+from bimpolars.frame import bim_projjson
+from bimpolars.mesh import mesh_arrays
 
 GLTF_VERSION = "2.0"
 """The glTF version the files declare."""
@@ -65,14 +66,14 @@ _Ints = npt.NDArray[np.int64]
 _Material = tuple[str | None, tuple[float, float, float, float]]
 
 
-def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True) -> bytes:
-    """Writes the meshes of a BimDataFrame as binary glTF, one primitive per style.
+def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
+    """Writes the meshes of a DataFrame as binary glTF, one primitive per material.
 
     Every row with a mesh is written, except the ``EXCLUDED_CLASSES`` (an
     ``IfcOpeningElement`` carries the mesh of the void it cuts). The vertices go from the
     model's length unit (the unit of the CRS's axes) to glTF's metres. The faces
-    are grouped by style, ``(name, rgba)`` of the mesh's ``styles``, into one primitive each,
-    with one material per style of that name and colour (``alphaMode`` BLEND when the colour is
+    are grouped by material, ``(name, base_color)`` of the meshes' primitives, into one
+    primitive each, with one material per name and colour (``alphaMode`` BLEND when the colour is
     translucent, double sided, matte), so that a viewer renders the model the way its authoring
     tool coloured it.
 
@@ -85,8 +86,8 @@ def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True
     (georeferenced in a projected CRS, for instance) keep their precision.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame with the ``mesh`` column (and ``class``,
-            to leave openings out), or a polars DataFrame that ``bimpolars.BimDataFrame`` takes.
+        bimdf (pl.DataFrame): A BIM DataFrame with the ``mesh`` column (and ``class``, to leave
+            openings out).
         normals (bool): Whether to write normals. With them every triangle gets its own three
             vertices with the face normal, so the glb is flat shaded in every viewer and holds
             three vertices per face of the ``mesh`` column (the meshes share vertices between
@@ -103,14 +104,13 @@ def element_meshes_glb(bdf: BimDataFrame | pl.DataFrame, *, normals: bool = True
         ValueError: If the frame has no ``mesh`` column.
         ValueError: If the frame has not exactly one BIM CRS; a frame without rows has none.
         ValueError: If the CRS has no linear unit.
-        ValueError: If a mesh's styles do not cover its faces exactly, or a style has no colour.
-        ValueError: If a face points outside its mesh's vertices.
+        ValueError: If a material has no ``base_color``.
+        ValueError: If an index of a primitive points past its positions.
     """
-    bdf = as_bim_dataframe(bdf)
-    frame = bdf.frame
+    projjson = bim_projjson(bimdf)
+    frame = bimdf
     if "mesh" not in frame.columns:
         raise ValueError("element_meshes_glb needs the mesh column")
-    projjson = bdf.projjson
     scale = _linear_unit(projjson).conversion_factor
     # Select before filtering: a filter copies every column, and properties can be gigabytes
     columns = [name for name in ("class", "mesh") if name in frame.columns]
@@ -140,7 +140,7 @@ def triangles_glb(groups: Mapping[str, tuple[npt.ArrayLike, Sequence[float]]]) -
     """Writes groups of triangles in metres, z up, as flat-shaded binary glTF.
 
     Each group becomes one primitive with one material, for terrain, extruded footprints or
-    any geometry that is not a BimDataFrame. The scene is laid out as in
+    any geometry that is not in a BIM DataFrame. The scene is laid out as in
     ``element_meshes_glb``: a root node that turns the triangles y-up and a child node at
     the centre of the written vertices' bounding box.
 
@@ -186,55 +186,41 @@ def _rgba(colour: Sequence[float]) -> tuple[float, float, float, float]:
 
 
 def _geometry(meshes: pl.Series, scale: float) -> tuple[_Floats, _Ints, list[_Material], _Ints]:
-    """Concatenates the meshes of a ``mesh`` Series, scaled to metres.
+    """Concatenates the meshes of a ``mesh`` Series in the CRS, scaled to metres.
 
     Returns:
         tuple: The vertices ``(n, 3)``, the faces ``(m, 3)`` as indices into them, the distinct
-        styles as ``(name, rgba)`` sorted by name (unstyled last), and per face the index of
-        its style.
+        materials as ``(name, base_color)`` sorted by name (unnamed last), and per face the
+        index of its material.
 
     Raises:
-        ValueError: If a mesh's styles do not cover its faces exactly, or a style has no colour.
-        ValueError: If a face points outside its mesh's vertices.
+        ValueError: If a material has no ``base_color``.
+        ValueError: As ``bimpolars.mesh.mesh_arrays`` raises it, for a malformed mesh.
     """
-    vertices = meshes.struct.field("vertices")
-    faces = meshes.struct.field("faces")
-    styles = meshes.struct.field("styles")
-    vertex_counts = (vertices.list.len() // 3).cast(pl.Int64).to_numpy()
-    face_counts = (faces.list.len() // 3).cast(pl.Int64).to_numpy()
-    styled_counts = (
-        styles.list.eval(pl.element().struct.field("face_count")).list.sum().fill_null(0)
-    )
-    if (styled_counts.cast(pl.Int64).to_numpy() != face_counts).any():
-        raise ValueError("the styles of a mesh must cover its faces exactly, one block each")
-
-    all_vertices = vertices.explode().drop_nulls().to_numpy().reshape(-1, 3) * scale
-    all_vertices = np.ascontiguousarray(all_vertices, dtype=np.float64)
-    local_faces = faces.explode().drop_nulls().to_numpy().astype(np.int64).reshape(-1, 3)
-    if len(local_faces) and (
-        local_faces.min() < 0
-        or (local_faces.max(axis=1) >= np.repeat(vertex_counts, face_counts)).any()
-    ):
-        raise ValueError("a face of a mesh points outside its vertices")
-    offsets = np.repeat(np.cumsum(vertex_counts) - vertex_counts, face_counts)
-    all_faces = local_faces + offsets[:, None]
-
-    style_rows = styles.explode().drop_nulls().struct.unnest()
-    style_rows = style_rows.filter(pl.col("face_count") > 0)
-    if style_rows["rgba"].null_count():
-        raise ValueError("every style needs an rgba colour")
-    rgbas = style_rows["rgba"].to_numpy().reshape(-1, 4).tolist()
+    arrays = mesh_arrays(meshes)
+    vertices = np.ascontiguousarray(arrays.vertices * scale)
+    face_rows = np.repeat(np.arange(len(meshes)), np.diff(arrays.face_offsets))
+    faces = arrays.faces + arrays.vertex_offsets[face_rows][:, None]
+    if arrays.materials.struct.field("base_color").null_count():
+        raise ValueError("every material needs a base_color")
+    names = arrays.materials.struct.field("name").to_list()
+    colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
     keys: list[_Material] = [
-        (name, (rgba[0], rgba[1], rgba[2], rgba[3]))
-        for name, rgba in zip(style_rows["name"].to_list(), rgbas, strict=True)
+        (name, _shortest(colour)) for name, colour in zip(names, colours, strict=True)
     ]
     materials = sorted(set(keys), key=lambda key: (key[0] is None, key[0] or "", key[1]))
     index = {key: position for position, key in enumerate(materials)}
     face_material = np.repeat(
         np.array([index[key] for key in keys], dtype=np.int64),
-        style_rows["face_count"].cast(pl.Int64).to_numpy(),
+        np.diff(arrays.primitive_face_offsets),
     )
-    return all_vertices, all_faces, materials, face_material
+    return vertices, faces, materials, face_material
+
+
+def _shortest(colour: npt.NDArray[np.float32]) -> tuple[float, float, float, float]:
+    """A float32 colour as the shortest decimals that read back as it: 0.2, not 0.200000003."""
+    values = [float(str(value)) for value in colour.astype(np.float32)]
+    return (values[0], values[1], values[2], values[3])
 
 
 def _grouped(faces: _Ints, face_material: _Ints, count: int) -> list[_Ints]:

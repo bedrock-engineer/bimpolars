@@ -11,11 +11,12 @@ import numpy as np
 import polars as pl
 import pytest
 
-from bimpolars import MESH_DTYPE, BimDataFrame, read_speckle, version_objects
+from bimpolars import MESH_DTYPE, Mesh, read_speckle, version_objects
 from bimpolars.crs import as_linear_unit
-from bimpolars.frame import MODEL_COLUMNS
+from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.mesh import UNSTYLED_RGBA
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET, _material_style, _triangles
+from tests.synthetic import mesh_rows
 
 BOX_VERTICES = [
     [0, 0, 0],
@@ -305,38 +306,43 @@ def bundle_tables() -> dict[str, pl.DataFrame]:
 
 
 @pytest.fixture(scope="module")
-def bare() -> BimDataFrame:
+def bare() -> pl.DataFrame:
     return read_speckle(model_objects())
 
 
 @pytest.fixture(scope="module")
-def bundled() -> BimDataFrame:
+def bundled() -> pl.DataFrame:
     return read_speckle(model_objects(), bundle_tables())
 
 
-def row(bdf: BimDataFrame, row_id: str) -> dict[str, Any]:
-    return bdf.frame.filter(pl.col("id") == row_id).row(0, named=True)
+def row(bimdf: pl.DataFrame, row_id: str) -> dict[str, Any]:
+    """A row as a dict, its mesh as ``tests.synthetic.mesh_rows`` reads it."""
+    frame = bimdf.filter(pl.col("id") == row_id)
+    values = frame.row(0, named=True)
+    (values["mesh"],) = mesh_rows(frame["mesh"])
+    return values
 
 
 def face_count(mesh_row: dict[str, Any]) -> int:
-    return len(mesh_row["faces"]) // 3
+    return len(mesh_row["faces"])
 
 
-def test_columns_and_crs(bare: BimDataFrame) -> None:
-    assert bare.frame.columns == list(MODEL_COLUMNS)
-    assert bare.frame.schema["mesh"] == MESH_DTYPE
-    assert bare.frame.schema["class"] == pl.Categorical
-    assert bare.projjson["type"] == "EngineeringCRS"
-    assert bare.projjson["name"] == "Synthetic model coordinates"
-    assert bare.projjson["datum"]["name"] == "Speckle model origin"
-    assert as_linear_unit(bare.projjson).name == "millimetre"
+def test_columns_and_crs(bare: pl.DataFrame) -> None:
+    assert bare.columns == list(MODEL_COLUMNS)
+    assert isinstance(bare.schema["mesh"], Mesh)
+    assert bare.schema["mesh"].ext_storage() == MESH_DTYPE
+    assert bare.schema["class"] == pl.Categorical
+    assert bim_projjson(bare)["type"] == "EngineeringCRS"
+    assert bim_projjson(bare)["name"] == "Synthetic model coordinates"
+    assert bim_projjson(bare)["datum"]["name"] == "Speckle model origin"
+    assert as_linear_unit(bim_projjson(bare)).name == "millimetre"
 
 
-def test_one_row_per_element_and_placements_fold(bare: BimDataFrame) -> None:
+def test_one_row_per_element_and_placements_fold(bare: pl.DataFrame) -> None:
     # the collection, the definition geometry and the nested instance are not rows; the
     # column's two placements and the beam's own geometry plus placement are one row each
-    assert bare.frame["id"].to_list() == ["w1", "d1", "col-1", "i2", "m1", "e1", "beam"]
-    assert bare.frame["class"].to_list() == [
+    assert bare["id"].to_list() == ["w1", "d1", "col-1", "i2", "m1", "e1", "beam"]
+    assert bare["class"].to_list() == [
         "Objects.Data.DataObject",
         "Doors",
         "Speckle.Core.Models.Instances.InstanceProxy",
@@ -345,64 +351,53 @@ def test_one_row_per_element_and_placements_fold(bare: BimDataFrame) -> None:
         "Speckle.Core.Models.Instances.InstanceProxy",
         "Objects.Data.DataObject",
     ]
-    assert bare.frame["name"].to_list() == ["Wall 1", "Door 1", None, None, None, None, "Beam"]
-    assert bare.frame["container"].null_count() == 7
-    assert bare.frame["elevation"].null_count() == 7
+    assert bare["name"].to_list() == ["Wall 1", "Door 1", None, None, None, None, "Beam"]
+    assert bare["container"].null_count() == 7
+    assert bare["elevation"].null_count() == 7
 
 
-def test_meshes_are_merged_scaled_and_triangulated(bare: BimDataFrame) -> None:
+def test_meshes_are_merged_scaled_and_triangulated(bare: pl.DataFrame) -> None:
     wall = row(bare, "w1")
     # the quad fans into two triangles, the triangle stays, the box in metres adds 12 faces
     assert face_count(wall["mesh"]) == 2 + 1 + 12
-    assert wall["bbox"] == {
-        "xmin": 0.0,
-        "ymin": 0.0,
-        "zmin": 0.0,
-        "xmax": 2000.0,
-        "ymax": 100.0,
-        "zmax": 3000.0,
-    }
-    vertices = np.asarray(wall["mesh"]["vertices"]).reshape(-1, 3)
+    # the bounds of the stored float32 positions, within nanometres of the authored ones
+    assert wall["bbox"] == pytest.approx(
+        {"xmin": 0.0, "ymin": 0.0, "zmin": 0.0, "xmax": 2000.0, "ymax": 100.0, "zmax": 3000.0},
+        abs=1e-3,
+    )
+    vertices = wall["mesh"]["vertices"]
     assert len(vertices) == 5 + 8
-    assert vertices[5:].max() == 100.0  # the metre box, now in millimetres
+    assert vertices[5:].max() == pytest.approx(100.0)  # the metre box, now in millimetres
     column = row(bare, "col-1")
     assert face_count(column["mesh"]) == 24
-    assert column["bbox"] == {
-        "xmin": 1000.0,
-        "ymin": 0.0,
-        "zmin": 0.0,
-        "xmax": 5100.0,
-        "ymax": 100.0,
-        "zmax": 100.0,
-    }
-    faces = np.asarray(column["mesh"]["faces"]).reshape(-1, 3)
+    assert column["bbox"] == pytest.approx(
+        {"xmin": 1000.0, "ymin": 0.0, "zmin": 0.0, "xmax": 5100.0, "ymax": 100.0, "zmax": 100.0},
+        abs=1e-3,
+    )
+    faces = column["mesh"]["faces"]
     assert faces.max() == 15  # the second placement's vertices are offset
     beam = row(bare, "beam")
     assert face_count(beam["mesh"]) == 24
-    assert beam["bbox"]["zmax"] == 5100.0
+    assert beam["bbox"]["zmax"] == pytest.approx(5100.0)
 
 
-def test_nested_instance_and_metre_transform(bare: BimDataFrame) -> None:
+def test_nested_instance_and_metre_transform(bare: pl.DataFrame) -> None:
     # def-2 holds def-1 moved by 10 mm in x; i2 places it 0.02 m = 20 mm along y
     nested = row(bare, "i2")
     assert face_count(nested["mesh"]) == 12
-    assert nested["bbox"] == {
-        "xmin": 10.0,
-        "ymin": 20.0,
-        "zmin": 0.0,
-        "xmax": 110.0,
-        "ymax": 120.0,
-        "zmax": 100.0,
-    }
+    assert nested["bbox"] == pytest.approx(
+        {"xmin": 10.0, "ymin": 20.0, "zmin": 0.0, "xmax": 110.0, "ymax": 120.0, "zmax": 100.0},
+        abs=1e-3,
+    )
 
 
-def test_a_mesh_can_be_an_element_and_an_empty_definition_gives_no_mesh(bare: BimDataFrame) -> None:
+def test_a_mesh_can_be_an_element_and_an_empty_definition_gives_no_mesh(bare: pl.DataFrame) -> None:
     assert face_count(row(bare, "m1")["mesh"]) == 12
     empty = row(bare, "e1")
     assert empty["mesh"] is None and empty["bbox"] is None
 
 
-def test_styles_from_the_render_material_proxies(bare: BimDataFrame) -> None:
+def test_styles_from_the_render_material_proxies(bare: pl.DataFrame) -> None:
     wall = row(bare, "w1")["mesh"]["styles"]
     # the first proxy that targets the wall wins; its ARGB decodes to the diffuse colour
     assert [style["name"] for style in wall] == ["Oak"]
@@ -468,11 +463,12 @@ def layered_objects() -> list[dict[str, Any]]:
 
 
 def test_an_element_without_a_material_takes_its_layers() -> None:
-    bdf = read_speckle(layered_objects())
-    frame = bdf.frame
+    bimdf = read_speckle(layered_objects())
+    frame = bimdf
     styles = {
         row_id: [(style["name"], style["face_count"]) for style in mesh_row["styles"]]
-        for row_id, mesh_row in frame.select("id", "mesh").iter_rows()
+        for row_id, mesh_row in zip(frame["id"], mesh_rows(frame["mesh"]), strict=True)
+        if mesh_row is not None
     }
     assert styles == {
         "g1": [("Grass", 12)],  # its layer's
@@ -482,13 +478,13 @@ def test_an_element_without_a_material_takes_its_layers() -> None:
         "t1": [("Grass", 12)],  # an instance takes its layer's too
         "l1": [(None, 12)],  # no layer above it has a material: unstyled
     }
-    ground = row(bdf, "g1")["mesh"]["styles"][0]
+    ground = row(bimdf, "g1")["mesh"]["styles"][0]
     assert ground["rgba"] == pytest.approx([0.0, 128 / 255, 0.0, 1.0])
     assert {"layer-topo", "layer-roads", "layer-water", "layer-other"}.isdisjoint(frame["id"])
 
 
-def test_properties_layout(bare: BimDataFrame) -> None:
-    psets = bare.frame.schema["properties"].to_schema()
+def test_properties_layout(bare: pl.DataFrame) -> None:
+    psets = bare.schema["properties"].to_schema()
     assert set(psets) == {OBJECT_SET, "properties", "properties.Parameters.Dimensions", "location"}
     assert psets["properties"].to_schema() == {"elementId": pl.Float64, "tags": pl.List(pl.String)}
     assert psets["properties.Parameters.Dimensions"].to_schema() == {"Width": pl.Float64}
@@ -502,8 +498,8 @@ def test_properties_layout(bare: BimDataFrame) -> None:
     assert all(value is None for value in wall.values())
 
 
-def test_bundle_fills_class_name_properties_and_levels(bundled: BimDataFrame) -> None:
-    frame = bundled.frame
+def test_bundle_fills_class_name_properties_and_levels(bundled: pl.DataFrame) -> None:
+    frame = bundled
     assert frame["id"].to_list() == ["level-7", "w1", "d1", "col-1", "i2", "m1", "e1", "beam"]
     level = row(bundled, "level-7")
     assert level["class"] == LEVEL_CLASS
@@ -533,14 +529,14 @@ def test_bundle_fills_class_name_properties_and_levels(bundled: BimDataFrame) ->
     assert column["properties.Parameters.Dimensions"] == {"Length": 3000.0, "Width": None}
     assert column["properties"]["elementId"] == 99.0
     assert row(bundled, "w1")["properties"]["properties"]["elementId"] == 42.0
-    assert bundled.projjson["name"] == "synthetic model coordinates"
-    assert bundled.projjson["datum"]["name"] == "Revit survey point"
+    assert bim_projjson(bundled)["name"] == "synthetic model coordinates"
+    assert bim_projjson(bundled)["datum"]["name"] == "Revit survey point"
     assert (
-        as_linear_unit(bundled.projjson).name == "millimetre"
+        as_linear_unit(bim_projjson(bundled)).name == "millimetre"
     )  # the root's units win over the bundle's
 
 
-def test_bundle_materials_for_definition_geometry(bundled: BimDataFrame) -> None:
+def test_bundle_materials_for_definition_geometry(bundled: pl.DataFrame) -> None:
     # geometry 0 (def-geo-0) carries a material in the envelope: it wins over the instance's
     column = row(bundled, "col-1")["mesh"]["styles"]
     assert [(style["name"], style["face_count"]) for style in column] == [("Concrete", 24)]
@@ -579,8 +575,8 @@ def test_bundle_elements_without_an_object_get_rows() -> None:
             pl.DataFrame({"rel": [7], "src": [3], "dst": [7], "ord": [0]}),
         ]
     )
-    bdf = read_speckle(model_objects(), tables)
-    assert bdf.frame["id"].to_list() == [
+    bimdf = read_speckle(model_objects(), tables)
+    assert bimdf["id"].to_list() == [
         "level-7",
         "w1",
         "d1",
@@ -591,13 +587,13 @@ def test_bundle_elements_without_an_object_get_rows() -> None:
         "beam",
         "cw1",
     ]
-    wall = row(bdf, "cw1")
+    wall = row(bimdf, "cw1")
     assert wall["class"] == "Walls"
     assert wall["name"] == "Curtain Wall 1"
     assert wall["container"] == "level-7"
     assert wall["properties"][OBJECT_SET] == {"family": "Curtain Wall"}
     assert wall["mesh"] is None and wall["bbox"] is None
-    assert read_speckle(model_objects()).frame["id"].to_list()[-1] == "beam"
+    assert read_speckle(model_objects())["id"].to_list()[-1] == "beam"
 
 
 def test_the_bundle_types_values_per_path() -> None:
@@ -654,21 +650,21 @@ def test_the_bundle_types_values_per_path() -> None:
     objects = model_objects()
     wall = next(obj for obj in objects if obj["id"] == "wall")
     wall["properties"] = {"Identity Data": {"Mark": 129.0}}  # as specklepy builds it
-    bdf = read_speckle(objects, tables)
-    schema = bdf.frame.schema["properties"].to_schema()
+    bimdf = read_speckle(objects, tables)
+    schema = bimdf.schema["properties"].to_schema()
     assert schema[identity].to_schema() == {
         "Mark": pl.String,
         "Fire Rated": pl.Boolean,
         "Type Mark": pl.String,
     }
     assert schema["properties"].to_schema()["elementId"] == pl.Float64
-    sets = {row_id: row(bdf, row_id)["properties"][identity] for row_id in ("w1", "col-1", "e1")}
+    sets = {row_id: row(bimdf, row_id)["properties"][identity] for row_id in ("w1", "col-1", "e1")}
     assert sets == {
         "w1": {"Mark": "129", "Fire Rated": True, "Type Mark": "12"},
         "col-1": {"Mark": "104A", "Fire Rated": False, "Type Mark": "B"},
         "e1": {"Mark": "007", "Fire Rated": None, "Type Mark": None},
     }
-    assert row(bdf, "e1")["name"] == "192754"
+    assert row(bimdf, "e1")["name"] == "192754"
 
 
 def test_envelope_kinds_and_relations_are_looked_up_by_name() -> None:
@@ -683,12 +679,12 @@ def test_envelope_kinds_and_relations_are_looked_up_by_name() -> None:
         {"rel": [11, 5], "name": ["ON_LEVEL", "HAS_MATERIAL"]}
     )
     renumbered = read_speckle(model_objects(), tables)
-    assert renumbered.frame["id"][0] == "level-7"
+    assert renumbered["id"][0] == "level-7"
     assert row(renumbered, "w1")["container"] == "level-7"
     assert [style["name"] for style in row(renumbered, "col-1")["mesh"]["styles"]] == ["Concrete"]
     # without the lookup tables the renumbered bundle has no levels
     del tables["envelope.node_kinds"], tables["envelope.rel_types"]
-    assert read_speckle(model_objects(), tables).frame["id"][0] == "w1"
+    assert read_speckle(model_objects(), tables)["id"][0] == "w1"
 
 
 def test_missing_references() -> None:
@@ -706,7 +702,7 @@ def test_speckle_type_chains_and_a_missing_type() -> None:
     collection["speckle_type"] = "Speckle.Core.Models.Collections.Collection:Objects.Other.Layer"
     bare_mesh = next(obj for obj in objects if obj["id"] == "bare-mesh")
     del bare_mesh["speckle_type"]
-    frame = read_speckle(objects).frame
+    frame = read_speckle(objects)
     assert "coll-1" not in frame["id"].to_list()  # a chained type is still a collection
     assert frame.filter(pl.col("id") == "m1")["class"][0] is None  # not the string "None"
 
@@ -719,7 +715,7 @@ def test_bundle_folder_and_missing_tables(tmp_path) -> None:
     assert from_folder.equals(read_speckle(model_objects(), tables))
     minimal = {table: tables[table] for table in ("eav.objects", "eav.paths", "eav.eav")}
     partial = read_speckle(model_objects(), minimal)
-    assert partial.frame["id"].to_list()[0] == "w1"  # no levels without the envelope
+    assert partial["id"].to_list()[0] == "w1"  # no levels without the envelope
     assert row(partial, "col-1")["class"] == "Columns"
     with pytest.raises(ValueError, match=r"no eav\.objects table"):
         read_speckle(model_objects(), {"eav.paths": tables["eav.paths"]})
@@ -753,20 +749,21 @@ def test_unit_fallbacks() -> None:
     objects = model_objects()
     del objects[0]["units"]
     # without units on the root: the meshes' most common unit, or the bundle's
-    assert as_linear_unit(read_speckle(objects).projjson).name == "millimetre"
+    assert as_linear_unit(bim_projjson(read_speckle(objects))).name == "millimetre"
     in_metres = read_speckle(objects, bundle_tables())
-    assert as_linear_unit(in_metres.projjson).name == "metre"
+    assert as_linear_unit(bim_projjson(in_metres)).name == "metre"
     assert row(in_metres, "w1")["bbox"]["xmax"] == 2.0
     for obj in objects:
         obj.pop("units", None)
-    assert as_linear_unit(read_speckle(objects).projjson).name == "metre"
+    assert as_linear_unit(bim_projjson(read_speckle(objects))).name == "metre"
 
 
 def test_name_overrides() -> None:
-    assert read_speckle(model_objects(), name="Mine").projjson["name"] == "Mine model coordinates"
+    mine = read_speckle(model_objects(), name="Mine")
+    assert bim_projjson(mine)["name"] == "Mine model coordinates"
     objects = model_objects()
     objects[0]["name"] = "Received model"
-    assert read_speckle(objects).projjson["name"] == "Speckle model coordinates"
+    assert bim_projjson(read_speckle(objects))["name"] == "Speckle model coordinates"
 
 
 def test_triangles() -> None:

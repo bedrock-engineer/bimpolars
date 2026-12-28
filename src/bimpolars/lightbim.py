@@ -44,7 +44,7 @@ import polars.geo as geo
 import shapely
 
 from bimpolars.features import _clamp_xy, plan_outline
-from bimpolars.frame import NATIVE_GEOM_DTYPE, BimDataFrame, as_bim_dataframe, bim_crs_text
+from bimpolars.frame import NATIVE_GEOM_DTYPE, bim_crs_text
 from bimpolars.geometry import LIGHTBIM_COLUMN, geometry_dtype, wkb_values
 from bimpolars.mesh import mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET
@@ -78,7 +78,7 @@ QA_DTYPE = pl.Struct({"rule": pl.String, "source": pl.String, "deviation": pl.Fl
 
 LIGHTBIM_DTYPE = geo.Wkb
 """The geopolars type of ``lightbim``, ISO WKB with Z coordinates, labelled with the BIM CRS:
-``LIGHTBIM_DTYPE(crs=bimpolars.crs.crs_text(bdf.projjson))`` is its dtype."""
+``LIGHTBIM_DTYPE(crs=bimpolars.frame.bim_crs_text(bimdf))`` is its dtype."""
 
 LIGHTBIM_COLUMNS: tuple[str, ...] = ("lightbim", "lightbim_kind", "lightbim_qa")
 """The columns ``lightbim_features`` adds, in order."""
@@ -177,13 +177,11 @@ line (a pile exported as a footing) becomes a ``curve`` with the role ``pile``; 
 """
 
 
-def lightbim_features(
-    bdf: BimDataFrame | pl.DataFrame, *, kind: pl.Expr | None = None
-) -> pl.DataFrame:
+def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.DataFrame:
     """The LightBIM columns of a frame that has its footprints.
 
     Args:
-        bdf (BimDataFrame | pl.DataFrame): A BimDataFrame with ``class``, ``mesh``, ``bbox`` and the
+        bimdf (pl.DataFrame): A BIM DataFrame with ``class``, ``mesh``, ``bbox`` and the
             ``footprint`` of ``bimpolars.simple_features``. ``properties`` and ``native_geom``
             (``bimpolars.NATIVE_GEOM_DTYPE``) are used when present. Keep the ``properties`` sets
             ``attributes`` (the IFC ``PredefinedType``, which the class table keys rafts on: without
@@ -199,8 +197,8 @@ def lightbim_features(
             decides it (a curve or a surface) or it stays null.
 
     Returns:
-        pl.DataFrame: A frame with the columns of ``LIGHTBIM_COLUMNS``, one row per row of ``bdf``:
-        null for a row without a mesh and for a class that is no member.
+        pl.DataFrame: A frame with the columns of ``LIGHTBIM_COLUMNS``, one row per row of the
+        frame, null for a row without a mesh and for a class that is no member.
 
     Raises:
         ValueError: If a required column is missing.
@@ -208,11 +206,11 @@ def lightbim_features(
         TypeError: If ``kind`` evaluates to something other than a Struct or a String.
         TypeError: If ``native_geom`` has another layout than ``bimpolars.NATIVE_GEOM_DTYPE``.
     """
-    frame = as_bim_dataframe(bdf).frame
+    crs = bim_crs_text(bimdf)
+    frame = bimdf
     missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
     if missing:
         raise ValueError(f"the LightBIM reduction needs the columns {', '.join(missing)}")
-    crs = bim_crs_text(frame)
     decided = _decide(frame, kind)
     members = decided["member"].to_list()
     roles = decided["role"].to_list()

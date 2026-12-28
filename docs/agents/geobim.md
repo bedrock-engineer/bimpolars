@@ -36,6 +36,18 @@ Struct) with shapely and pyproj, and label the result with the target CRS.
 - `to_crs` moves `mesh`, the columns of `geobim.WKB_COLUMNS` (`footprint`, `lightbim`;
   never `geog`, which is always OGC:CRS84h) and `elevation` (as a point at the plan centre of
   the model).
+- A mesh keeps its positions; only its `matrix` changes (#62). `_affine_matrix` fits one
+  matrix to the move at 9 points of a cube of at least 500 m around the model and accepts it
+  within 1 µm (`AFFINE_TOLERANCE`): then every row gets that matrix times its own. Otherwise
+  each row gets a matrix fitted at the centre and corners of its own box (at least 1 m each
+  way, `_fitted_meshes`), and `to_crs` warns when a row's fit is more than 1 mm off
+  (`ELEMENT_TOLERANCE`: elements of a few hundred metres on a curved move such as RD New to
+  ECEF). joost chose a warning over rewriting such a mesh's positions (2026-12-28), to learn
+  whether the case occurs before building for it.
+- A mesh never goes to a geographic CRS (OGC:CRS84h, EPSG:4979): no viewer draws a mesh in
+  degrees, and degrees and metres in one matrix mean nothing. `to_crs` refuses and points to
+  `with_geog` (footprints) and EPSG:4978 (geocentric); `set_crs` refuses one when the mesh has
+  rows.
 - It recomputes `bbox` from the moved meshes (from the eight moved corners of the old `bbox`
   when the frame has no `mesh` column), and keeps the WKB columns inside their `bbox` with
   `features._clamp_xy`, which clips x and y and keeps z (`shapely.transform` drops z unless

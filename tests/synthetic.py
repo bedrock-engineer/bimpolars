@@ -1,4 +1,4 @@
-"""Synthetic BimDataFrames for the tests: boxes as meshes in a three-level spatial structure,
+"""Synthetic BIM DataFrames for the tests: boxes as meshes in a three-level spatial structure,
 and the helpers the test modules share."""
 
 from __future__ import annotations
@@ -13,13 +13,12 @@ import polars as pl
 import shapely
 
 from bimpolars import (
-    BBOX_DTYPE,
-    MESH_DTYPE,
     NATIVE_GEOM_DTYPE,
-    BimDataFrame,
     engineering_crs,
     properties_series,
+    set_crs,
 )
+from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes, mesh_arrays
 
 BOX_FACES = [
     [0, 1, 2],
@@ -96,14 +95,6 @@ def merged(*meshes: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def bbox(row: dict[str, Any] | None) -> dict[str, float] | None:
-    if row is None:
-        return None
-    vertices = np.asarray(row["vertices"]).reshape(-1, 3)
-    low, high = vertices.min(axis=0), vertices.max(axis=0)
-    return dict(zip(("xmin", "ymin", "zmin", "xmax", "ymax", "zmax"), [*low, *high], strict=True))
-
-
 def translation(x: float, y: float, z: float) -> np.ndarray:
     """A 4x4 placement that moves the origin to ``(x, y, z)``."""
     matrix = np.eye(4)
@@ -134,8 +125,8 @@ def sweep(
     }
 
 
-def model(rows: list[dict[str, Any]]) -> BimDataFrame:
-    """A BimDataFrame from rows with id, class, container, elevation and mesh.
+def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
+    """A BIM DataFrame from rows with id, class, container, elevation and mesh.
 
     A row may also carry ``properties`` (a dict of property sets) and ``native_geom`` (a list
     of :func:`sweep`); the columns are Null when no row does.
@@ -156,11 +147,10 @@ def model(rows: list[dict[str, Any]]) -> BimDataFrame:
                 if any(value is not None for value in native_geom)
                 else pl.Null,
             ),
-            pl.Series("mesh", [row.get("mesh") for row in rows], dtype=MESH_DTYPE),
-            pl.Series("bbox", [bbox(row.get("mesh")) for row in rows], dtype=BBOX_DTYPE),
+            *stored([row.get("mesh") for row in rows]),
         ]
     )
-    return BimDataFrame(frame, engineering_crs("Synthetic", unit="millimetre"))
+    return set_crs(frame, engineering_crs("Synthetic", unit="millimetre"))
 
 
 SPATIAL = [
@@ -170,16 +160,94 @@ SPATIAL = [
 ]
 
 
+def stored(meshes: list[dict[str, Any] | None], *, unit: float = 0.001) -> pl.DataFrame:
+    """Meshes written as :func:`mesh` writes them, as the ``mesh`` and ``bbox`` columns.
+
+    The ``mesh`` is ``MESH_DTYPE`` (float32 positions, so a vertex can be a few nanometres off
+    the authored one) and the ``bbox`` that of the stored mesh, as a reader gives them. ``unit``
+    is the metres per unit of the CRS the vertices are in: millimetres, as in :func:`model`, by
+    default.
+    """
+    authored = pl.Series("mesh", meshes, dtype=LAYOUT_3_MESH_DTYPE)
+    return layout_3_meshes(authored, unit=unit)
+
+
+def linear(rgba: list[float]) -> list[float]:
+    """An sRGB colour with opacity as glTF's linear ``base_color`` (IEC 61966-2-1)."""
+    rgb = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgba[:3]]
+    return [*rgb, rgba[3]]
+
+
+def srgb(base_color: Any) -> list[float]:
+    """A linear ``base_color`` back in sRGB, as the source gave it, to six decimals."""
+    values = [float(c) for c in base_color]
+    rgb = [c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055 for c in values[:3]]
+    return [round(c, 6) for c in [*rgb, values[3]]]
+
+
+def mesh_rows(mesh: pl.Series) -> list[dict[str, Any] | None]:
+    """Every row's mesh as the tests read it, None without one.
+
+    ``vertices`` is ``(n, 3)`` in the column's CRS (the primitives' positions placed by the
+    row's matrix), ``faces`` ``(m, 3)`` indices into them, and ``styles`` per primitive its
+    material's ``name``, ``rgba`` (the ``base_color`` back in sRGB) and its ``face_count``.
+    """
+    arrays = mesh_arrays(mesh)
+    names = arrays.materials.struct.field("name").to_list()
+    colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
+    face_counts = np.diff(arrays.primitive_face_offsets)
+    rows: list[dict[str, Any] | None] = [None] * len(mesh)
+    for row in arrays.present:
+        vertices, faces = arrays.row(row)
+        primitives = range(arrays.primitive_offsets[row], arrays.primitive_offsets[row + 1])
+        rows[row] = {
+            "vertices": vertices,
+            "faces": faces,
+            "styles": [
+                {
+                    "name": names[p],
+                    "rgba": srgb(colours[p]),
+                    "face_count": int(face_counts[p]),
+                }
+                for p in primitives
+            ],
+        }
+    return rows
+
+
+def materials(mesh: pl.Series) -> pl.DataFrame:
+    """Every primitive of a mesh column: its material's ``name``, ``rgba`` (the
+    ``base_color`` back in sRGB) and its ``face_count``."""
+    arrays = mesh_arrays(mesh)
+    colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
+    return pl.DataFrame(
+        {
+            "name": arrays.materials.struct.field("name"),
+            "rgba": [srgb(colour) for colour in colours],
+            "face_count": np.diff(arrays.primitive_face_offsets),
+        },
+        schema_overrides={"rgba": pl.Array(pl.Float64, 4)},
+    )
+
+
 def style_faces(frame: pl.DataFrame) -> pl.DataFrame:
-    """Per row with a mesh: the face count and the sum of the styles' face counts."""
-    mesh = pl.col("mesh").struct
-    return frame.filter(pl.col("mesh").is_not_null()).select(
-        "id",
-        n_faces=mesh.field("faces").list.len() // 3,
-        n_faces_styled=mesh.field("styles")
-        .list.eval(pl.element().struct.field("face_count"))
-        .list.sum(),
-        n_styles=mesh.field("styles").list.len(),
+    """Per row with a mesh: the face count, the sum of the styles' face counts, the styles."""
+    rows = mesh_rows(frame["mesh"])
+    ids = frame["id"].to_list()
+    present = [(ids[i], row) for i, row in enumerate(rows) if row is not None]
+    return pl.DataFrame(
+        {
+            "id": [key for key, _ in present],
+            "n_faces": [len(row["faces"]) for _, row in present],
+            "n_faces_styled": [sum(s["face_count"] for s in row["styles"]) for _, row in present],
+            "n_styles": [len(row["styles"]) for _, row in present],
+        },
+        schema={
+            "id": pl.String,
+            "n_faces": pl.Int64,
+            "n_faces_styled": pl.Int64,
+            "n_styles": pl.Int64,
+        },
     )
 
 

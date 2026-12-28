@@ -9,7 +9,14 @@ INSTANCE_TYPE = "Speckle.Core.Models.Instances.InstanceProxy"
 
 def faces_by_row(frame: pl.DataFrame) -> dict[str, int]:
     """The face count of every row that has a mesh."""
-    n_faces = pl.col("mesh").struct.field("faces").list.len() // 3
+    n_faces = (
+        pl.col("mesh")
+        .ext.storage()
+        .struct.field("primitives")
+        .list.eval(pl.element().struct.field("indices").list.len())
+        .list.sum()
+        // 3
+    )
     return dict(frame.filter(pl.col("mesh").is_not_null()).select("id", n_faces).iter_rows())
 
 
