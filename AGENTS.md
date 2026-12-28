@@ -1,14 +1,14 @@
 # bimpolars
 
-Building Information Models in geopolars DataFrames: a `BimDataFrame` is not a class but a
-plain `pl.DataFrame` with one row per element, whose geometry columns are geopolars (GeoArrow)
-dtypes whose metadata names the BIM CRS as PROJJSON text, also when that is a plain engineering
-CRS. It is handed out as a `pyproj.CRS` (`bim.bim_crs(bimdf)`) and as PROJJSON
-(`bimpolars.frame.bim_projjson`). Readers (`read_ifc`, `read_speckle`) build it;
-`simple_features`, `bimpolars.geobim`, `bimpolars.gltf` and GeoParquet take it further, and
-every function takes and returns the plain frame. The README explains the concept; `docs/` is
-the docs site. [functions.md](docs/src/content/docs/reference/functions.md) lists the public
-functions: keep that list current when you add one.
+Building Information Models in geopolars DataFrames: a BIM DataFrame is a plain `pl.DataFrame`
+with one row per element, whose geometry columns are geopolars (GeoArrow) dtypes whose metadata
+names the BIM CRS as PROJJSON text, also when that is a plain engineering CRS. It is handed out
+as a `pyproj.CRS` (`bim.bim_crs(bimdf)`) and as PROJJSON (`bimpolars.frame.bim_projjson`).
+Readers (`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`,
+`bimpolars.gltf` and GeoParquet take it further, and every function takes and returns the plain
+frame. The README explains the concept; `docs/` is the docs site.
+[functions.md](docs/src/content/docs/reference/functions.md) lists the public functions: keep
+that list current when you add one.
 
 ## Checks
 
@@ -41,7 +41,7 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
   `tests/test_speckle.py::test_the_core_imports_without_specklepy`.
 - geopolars, pyproj and shapely are core dependencies (#31, #51). A CRS goes in in any form
   pyproj reads (`crs.CRSLike`, read with `crs.resolve_crs`; a `unit=` also takes a
-  BimDataFrame, through `crs.as_linear_unit`) and is stored as compact PROJJSON text
+  DataFrame, through `crs.as_linear_unit`) and is stored as compact PROJJSON text
   (`crs.crs_text`) in the dtypes of the geometry columns, one CRS per frame
   ([frame.md](docs/agents/frame.md)), which the GeoParquet and glTF metadata carry: code that
   writes or compares the stored CRS uses `frame.bim_projjson`, code that asks PROJ uses

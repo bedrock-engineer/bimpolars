@@ -8,7 +8,7 @@ hero:
     - text: Getting started
       link: /bimpolars/getting-started/
       icon: right-arrow
-    - text: The BimDataFrame
+    - text: The BIM DataFrame
       link: /bimpolars/bim-dataframe/
       variant: minimal
 ---
@@ -16,19 +16,19 @@ hero:
 <iframe class="demo" src="https://bedrock-engineer.github.io/kijkdoos/" title="Demo: click an element of Sixty5 to see its footprint on the map"></iframe>
 <p class="credits">The structural model of <a href="https://github.com/buildingsmart-community/Community-Sample-Test-Files/blob/main/IFC%202.3.0.1%20(IFC%202x3)/SDK%20-%20S1/README.md">Sixty5</a>, a residential tower at Strijp-S in Eindhoven, read and placed with bimpolars and shown in <a href="https://github.com/bedrock-engineer/kijkdoos">kijkdoos</a>. <a href="https://bedrock-engineer.github.io/kijkdoos/">Open the demo full screen</a>.</p>
 
-## The BimDataFrame
+## The BIM DataFrame
 
-A [BimDataFrame](bim-dataframe.md) holds building elements, one per row, with an id and geometry in
+A [BIM DataFrame](bim-dataframe.md) holds building elements, one per row, with an id and geometry in
 one known coordinate reference system: the BIM CRS.
 
 <div class="frame-diagram dark:sl-hidden">
 
-![A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
+![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
 
 </div>
 <div class="frame-diagram light:sl-hidden">
 
-![A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
+![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
 
 </div>
 
@@ -59,7 +59,7 @@ it isn't on PyPI yet.
 ## Why isn't it in Rust?
 
 Polars and GeoPolars are Rust at their core. bimpolars is Python on top of them, because we're still
-finding out which columns and functions a BimDataFrame needs, and that goes faster in Python. A Rust
+finding out which columns and functions a BIM DataFrame needs, and that goes faster in Python. A Rust
 core makes no sense yet.
 
 <p class="credits">bimpolars is made by <a href="https://bedrock.engineer">Bedrock.engineer</a>. It’s an independent project and is not affiliated with Polars. The bear in the logo is based on the bear in the <a href="https://github.com/pola-rs/polars-static">Polars logo</a>.</p>

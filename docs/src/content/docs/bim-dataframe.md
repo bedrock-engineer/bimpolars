@@ -1,20 +1,20 @@
 ---
-title: The BimDataFrame
+title: The BIM DataFrame
 description: Building elements, one per row, with an id and geometry in one BIM CRS.
 ---
 
-A `BimDataFrame` holds building elements, one per row, with an id and geometry in one known
-coordinate reference system: the BIM CRS. It isn't a class, but a plain Polars DataFrame, so
-Polars works on it directly, and GeoPolars on its geometry columns.
+A BIM DataFrame holds building elements, one per row, with an id and geometry in one known
+coordinate reference system: the BIM CRS. It's a plain Polars DataFrame, so Polars works on it
+directly, and GeoPolars on its geometry columns.
 
 <div class="frame-diagram dark:sl-hidden">
 
-![A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
+![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
 
 </div>
 <div class="frame-diagram light:sl-hidden">
 
-![A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
+![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
 
 </div>
 
@@ -22,7 +22,7 @@ Polars works on it directly, and GeoPolars on its geometry columns.
 
 Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
-`BimDataFrame` when they share a BIM CRS. All other columns are optional:
+DataFrame when they share a BIM CRS. All other columns are optional:
 
 | Column | What it holds |
 |---|---|
@@ -41,7 +41,7 @@ The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
 :::note[Coming from GeoPandas]
-A GeoDataFrame has one active geometry column. A BimDataFrame has several at once, all of the same
+A GeoDataFrame has one active geometry column. A BIM DataFrame has several at once, all of the same
 element. There's also no class to construct: `bim.bim_crs(bimdf)` takes the place of `gdf.crs`, and
 `bim.to_crs(bimdf, crs)` that of `gdf.to_crs(crs)`.
 :::

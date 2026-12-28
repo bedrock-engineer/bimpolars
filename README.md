@@ -27,20 +27,20 @@ building in Eindhoven, in 3D among its neighbors. Click an element to see its fo
 The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
 PDOK's 3D BAG.
 
-## The BimDataFrame
+## The BIM DataFrame
 
-A `BimDataFrame` holds building elements, one per row, with an id and geometry in one known
-coordinate reference system: the BIM CRS. It isn't a class, but a plain Polars DataFrame, so
-Polars works on it directly, and GeoPolars on its geometry columns.
+A BIM DataFrame holds building elements, one per row, with an id and geometry in one known
+coordinate reference system: the BIM CRS. It's a plain Polars DataFrame, so Polars works on it
+directly, and GeoPolars on its geometry columns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bim-dataframe-dark.svg">
-  <img src="docs/assets/bim-dataframe-light.svg" alt="A BimDataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.">
+  <img src="docs/assets/bim-dataframe-light.svg" alt="A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.">
 </picture>
 
 Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
-`BimDataFrame` when they share a BIM CRS. All other columns are optional:
+DataFrame when they share a BIM CRS. All other columns are optional:
 
 | Column | What it holds |
 |---|---|
@@ -178,9 +178,9 @@ DataFrames of this one. So their code still has a `BimDataFrame` class, with `bi
 
 Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or here:
 
-- [Getting started](docs/src/content/docs/getting-started.md): build a BimDataFrame by hand, from
+- [Getting started](docs/src/content/docs/getting-started.md): build a BIM DataFrame by hand, from
   buildingSMART's Hello Wall
-- [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
+- [The BIM DataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
 - [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
 - [Functions](docs/src/content/docs/reference/functions.md): every public function
 - [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
@@ -193,7 +193,7 @@ Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or he
 ## Why isn't it in Rust?
 
 Polars and GeoPolars are Rust at their core. bimpolars is Python on top of them, because we're still
-finding out which columns and functions a BimDataFrame needs, and that goes faster in Python. The
+finding out which columns and functions a BIM DataFrame needs, and that goes faster in Python. The
 heavy work on columns already runs in their Rust. A Rust core for bimpolars makes no sense yet.
 
 ## Develop

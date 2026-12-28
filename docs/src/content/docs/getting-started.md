@@ -1,11 +1,11 @@
 ---
 title: Getting started
-description: Rebuild buildingSMART's Hello Wall as a BimDataFrame, query it, and place it on earth.
+description: Rebuild buildingSMART's Hello Wall as a BIM DataFrame, query it, and place it on earth.
 ---
 
 *Hello Wall* is buildingSMART's small example of IFC5, the next version of IFC: a wall with two
 windows, in front of a room. In this tutorial you rebuild it as a
-BimDataFrame. You don't need an IFC file, or a program that reads one.
+BIM DataFrame. You don't need an IFC file, or a program that reads one.
 
 <div class="dark:sl-hidden">
 
@@ -32,7 +32,7 @@ uv add "bimpolars @ git+https://github.com/bedrock-engineer/bimpolars"
 
 ## Describe the elements
 
-A BimDataFrame is a Polars DataFrame with one row per element. The ids are those of the
+A BIM DataFrame is a Polars DataFrame with one row per element. The ids are those of the
 original. The wall, the windows and the room are all boxes, so a `bbox` column is enough geometry:
 
 ```python
@@ -120,7 +120,7 @@ shape: (5, 3)
 ```
 
 :::note[Coming from IFC]
-| In hello-wall.ifcx | In the BimDataFrame |
+| In hello-wall.ifcx | In the DataFrame |
 | --- | --- |
 | a node's `path` | `id` |
 | the `children` of a node | `parent_id`, on the child |
@@ -178,7 +178,7 @@ That's 2.784 m³, the same as the `Volume` in buildingSMART's file.
 
 IFC5 adds data to a model in layers. The example comes with
 [a second file](https://github.com/buildingSMART/IFC5-development/blob/main/examples/Hello%20Wall/hello-wall-add-fire-rating-60.ifcx)
-that holds only the id of the wall and its fire rating. In a BimDataFrame, a layer is a join:
+that holds only the id of the wall and its fire rating. In a DataFrame, a layer is a join:
 
 ```python
 fire_ratings = pl.DataFrame({"id": [WALL], "fire_rating": ["R60"]})
@@ -253,6 +253,6 @@ The BIM CRS is in the file, so whoever reads it knows where the wall is.
 
 ## Next
 
-- [The BimDataFrame](bim-dataframe.md): its columns and its CRS
+- [The BIM DataFrame](bim-dataframe.md): its columns and its CRS
 - [Read an IFC file](guides/ifc.md): the same steps with a real building
 - [Functions](reference/functions.md): everything bimpolars can do
