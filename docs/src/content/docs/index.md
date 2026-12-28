@@ -52,8 +52,7 @@ rd = bim.to_crs(bimdf, "EPSG:7415")  # the Dutch map grid, with heights in NAP
 ```
 
 :::caution[bimpolars is a prototype]
-It's a concept we're trying out in the open. Columns and functions still change without notice, and
-it isn't on PyPI yet.
+It's a concept we're trying out in the open. Columns and functions still change without notice.
 :::
 
 ## Why isn't it in Rust?

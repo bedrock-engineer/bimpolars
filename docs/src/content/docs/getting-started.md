@@ -24,10 +24,10 @@ in IFCX, the JSON format of IFC5. It's still in alpha, so the file can change.
 
 ## Install
 
-bimpolars isn't on PyPI yet. Install it from GitHub, for Python 3.12 or newer:
+Install bimpolars from PyPI, for Python 3.12 or newer:
 
 ```sh
-uv add "bimpolars @ git+https://github.com/bedrock-engineer/bimpolars"
+uv add bimpolars
 ```
 
 ## Describe the elements
