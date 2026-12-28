@@ -1,13 +1,14 @@
 # bimpolars
 
-Building Information Models in geopolars DataFrames: a `BimDataFrame` has one row per element,
-and its geometry columns are geopolars (GeoArrow) dtypes whose metadata names the BIM CRS as
-PROJJSON text, also when that is a plain engineering CRS. It is handed out as a `pyproj.CRS`
-(`bim.bim_crs(bimdf)`) and as PROJJSON (`bimpolars.frame.bim_projjson`). Readers
-(`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`, `bimpolars.gltf`
-and GeoParquet take it further. The README explains the concept; `docs/` is the docs
-site. [functions.md](docs/src/content/docs/reference/functions.md) lists the public functions:
-keep that list current when you add one.
+Building Information Models in geopolars DataFrames: a `BimDataFrame` is not a class but a
+plain `pl.DataFrame` with one row per element, whose geometry columns are geopolars (GeoArrow)
+dtypes whose metadata names the BIM CRS as PROJJSON text, also when that is a plain engineering
+CRS. It is handed out as a `pyproj.CRS` (`bim.bim_crs(bimdf)`) and as PROJJSON
+(`bimpolars.frame.bim_projjson`). Readers (`read_ifc`, `read_speckle`) build it;
+`simple_features`, `bimpolars.geobim`, `bimpolars.gltf` and GeoParquet take it further, and
+every function takes and returns the plain frame. The README explains the concept; `docs/` is
+the docs site. [functions.md](docs/src/content/docs/reference/functions.md) lists the public
+functions: keep that list current when you add one.
 
 ## Checks
 

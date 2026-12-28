@@ -9,7 +9,7 @@ description: Write the meshes as glTF for CesiumJS, three.js and Blender.
 ```python
 from pathlib import Path
 
-structure = bdf.filter(pl.col("class").is_in(["IfcColumn", "IfcBeam"]))
+structure = bimdf.filter(pl.col("class").is_in(["IfcColumn", "IfcBeam"]))
 Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
 ```
 
@@ -18,7 +18,7 @@ Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
   (translucent materials get `alphaMode` BLEND). The file is one merged mesh, not a node per
   element. `IfcOpeningElement` rows are left out: their
   mesh is the void they cut.
-- Meters, from the model's unit (`bdf.crs.axis_info[0]`), as glTF requires. The root node
+- Meters, from the model's unit (`bim.bim_crs(bimdf).axis_info[0]`), as glTF requires. The root node
   carries the BIM CRS as `extras.crs` and, next to it, `extras.unit` (`"metre"`): the CRS
   keeps its own unit, the vertex data under the node does not.
 - The vertex data keeps the model's z-up coordinates; the root node, named after the CRS,

@@ -9,19 +9,19 @@ a reader sits in its own coordinates; georeferencing says where that is on earth
 ```python
 import bimpolars as bim
 
-bdf = bim.simple_features(bim.read_ifc("sixty5.ifc"))
+bimdf = bim.simple_features(bim.read_ifc("sixty5.ifc"))
 # Sixty5: the site origin at RD New (160071.5, 384156.5), NAP +18.625 m, the site's y-axis
 # 50.36 degrees clockwise from grid north, in the model's own unit (millimetres)
 crs = bim.georeferenced_bim_crs(
-    "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bdf, name="Sixty5"
+    "EPSG:7415", 160071.5, 384156.5, 18.625, -50.36, unit=bimdf, name="Sixty5"
 )
-site = bim.set_crs(bdf, crs)  # the same geometry, now in a georeferenced BIM CRS
+site = bim.set_crs(bimdf, crs)  # the same geometry, now in a georeferenced BIM CRS
 rd = bim.to_crs(site, "EPSG:7415")  # meshes, footprints, bbox and levels in RD New + NAP metres
-rd.write_parquet("sixty5_rd.parquet")  # GeoParquet with EPSG:7415
+bim.write_parquet(rd, "sixty5_rd.parquet")  # GeoParquet with EPSG:7415
 ecef = bim.to_crs(site, "EPSG:4978")  # the whole model in earth-centered coordinates, for a globe
 
 site = bim.with_geog(site)  # + geog: the footprints in OGC:CRS84h, next to the site's own
-site.write_parquet("sixty5_geog.parquet")  # GeoParquet with geog as the primary geometry
+bim.write_parquet(site, "sixty5_geog.parquet")  # GeoParquet with geog as the primary geometry
 geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).to_json()  # GeoJSON
 ```
 
@@ -31,15 +31,15 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   any other CRS raises a `ValueError` that names what it got. It is a compound of a
   DerivedProjectedCRS with an Affine parametric transformation (EPSG:9624) and a
   DerivedVerticalCRS with a Vertical Offset (EPSG:9616), with the axes in the model's `unit`
-  (`unit=bdf` copies it); it keeps the datums of `compound_crs`, so in ISO 19111 terms it is
+  (`unit=bimdf` copies it); it keeps the datums of `compound_crs`, so in ISO 19111 terms it is
   not an EngineeringCRS. The site origin lands on `(easting, northing, orthometric_height)`
   and the model's y-axis points `rotation` degrees counterclockwise from grid north (for an
   IfcMapConversion: `degrees(atan2(XAxisOrdinate, XAxisAbscissa))`). PROJ then chains BIM CRS
   → compound CRS → anything.
-- `set_crs(bdf, crs)`: declares the CRS the coordinates are in (PROJJSON, a `pyproj.CRS` or
+- `set_crs(bimdf, crs)`: declares the CRS the coordinates are in (PROJJSON, a `pyproj.CRS` or
   user input such as `"EPSG:7415"`): it relabels the geometry columns and leaves the
   coordinates alone, like `GeoDataFrame.set_crs`. The CRS must have three axes.
-- `to_crs(bdf, crs)`: moves the model to another CRS with one pyproj transformation, like
+- `to_crs(bimdf, crs)`: moves the model to another CRS with one pyproj transformation, like
   `GeoDataFrame.to_crs`: the `mesh` matrices (see [Meshes and CRSs](../meshes.md)), the geometry columns in the BIM CRS
   (`footprint` and `lightbim`; never `geog`) and the storey `elevation`s (at the plan center of the
   model) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
@@ -55,7 +55,7 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   otherwise applies a 3D Helmert transformation to heights still in the model's unit. It works
   with pyproj and labels the moved columns with the target CRS; `geopolars.to_crs` would run
   its own PROJ, which reads no grid files and does not go through the base CRS.
-- `with_geog(bdf)`: adds `geog`, the `footprint` of every row in OGC:CRS84h (longitude and
+- `with_geog(bimdf)`: adds `geog`, the `footprint` of every row in OGC:CRS84h (longitude and
   latitude in degrees, ellipsoidal height in meters on WGS 84: `bimpolars.crs.CRS84H`), as a
   `geopolars.MultiPolygonXYZ`, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
   so the column exports to GeoJSON as it is (`GeoDataFrame.to_json()`, `shapely.to_geojson`,
@@ -65,7 +65,7 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   cannot say a 3D geographic CRS, so `GeoDataFrame.to_file` (pyogrio) refuses the column's
   CRS; label the frame `OGC:CRS84` first (`gdf.set_crs("OGC:CRS84", allow_override=True)`),
   which keeps the heights.
-- `affine_transformation(bdf, crs)`: the 4x4 matrix `to_crs` would apply to a placement, or
+- `affine_transformation(bimdf, crs)`: the 4x4 matrix `to_crs` would apply to a placement, or
   None when the transformation is not affine over the model (within `AFFINE_TOLERANCE`, 1 µm).
 - `linearized_site_to_ecef(crs)`: the 4x4 matrix from site meters to ECEF meters (EPSG:4978),
   linearized at the site origin, for CesiumJS and 3D Tiles.

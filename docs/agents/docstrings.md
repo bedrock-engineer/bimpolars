@@ -14,7 +14,7 @@ string under a constant or attribute included.
 - `Args:` and `Attributes:` entries carry the type: `name (type): description`. marimo fills
   an empty type cell from the signature for plain functions only, and an empty cell next to a
   description with code breaks its table.
-- `Returns:` starts with the type: `BimDataFrame: The model as a BimDataFrame.` A long
+- `Returns:` starts with the type: `pl.DataFrame: The model as a BimDataFrame.` A long
   annotation shortens to its outer type (`tuple`, `np.ndarray`). A generator documents
   `Returns:` too (`Iterator[tuple]: ...`), as marimo has no `Yields:`. The lines after the
   first hold no colon, as marimo starts a new row at each one.

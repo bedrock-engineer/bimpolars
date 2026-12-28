@@ -3,7 +3,7 @@ title: GeoParquet
 description: What bimpolars writes to GeoParquet, and how GeoPandas and DuckDB read it.
 ---
 
-`write_parquet` on a frame with a `geog`, `footprint` or `lightbim` column writes
+`bim.write_parquet` on a frame with a `geog`, `footprint` or `lightbim` column writes
 [GeoParquet 1.1](https://geoparquet.org): those columns go to disk as ISO WKB, which every
 GeoParquet reader takes, and the file metadata gets a `geo` entry
 (`bimpolars.geoparquet.geo_metadata`) that lists each of them WKB encoded with its geometry
@@ -26,7 +26,7 @@ find the footprints with their CRS, and can skip row groups with the bbox:
 geopandas.read_parquet("sixty5.parquet", columns=["id", "footprint"], bbox=(0, 0, 10_000, 10_000))
 
 # The geog of models in different BIM CRSs, which do not stack as models, for one web map
-web = pl.concat([bdf.frame.select("id", "class", "geog") for bdf in placed_models])
+web = pl.concat([bimdf.select("id", "class", "geog") for bimdf in placed_models])
 bim.geoparquet.write_geoparquet("web.parquet", web)
 ```
 
@@ -34,6 +34,9 @@ bim.geoparquet.write_geoparquet("web.parquet", web)
 LOAD spatial;  -- DuckDB
 SELECT id, ST_Area(footprint) FROM read_parquet('sixty5.parquet') WHERE bbox.xmax < 10000;
 ```
+
+Polars' own `bimdf.write_parquet` writes none of this metadata, so these tools don't find the
+footprints in its files.
 
 `lightbim` is a GeoParquet geometry column too, listed after `footprint` with the same CRS and
 covering: every reduction lies within its row's `bbox`. `mesh` and `native_geom` are not GeoParquet

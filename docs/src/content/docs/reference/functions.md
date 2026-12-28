@@ -51,17 +51,6 @@ Reads the v3 objects of a Speckle version
 into a `BimDataFrame`, instances expanded, with the Revit categories, parameters and levels
 of the version's bundle when one is given. See [Speckle](../guides/speckle.md).
 
-### read_parquet
-
-```python
-read_parquet(source)
-```
-
-Reads a `BimDataFrame` back, CRS included: it is in the dtypes. The
-`bimpolars` key of the Parquet file metadata holds the layout version, 4, and repeats the CRS of the
-`mesh` column for readers that skip Arrow extension types. Files of version 3 (the mesh as vertices,
-faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
-
 ### version_objects
 
 ```python
@@ -97,27 +86,44 @@ as its URL in the bucket (fetched with `fetch_bundle`), as `read_speckle` and
 
 ## The BimDataFrame
 
-### BimDataFrame
+### bim_crs
 
 ```python
-BimDataFrame(frame, crs=None)
+bim_crs(bimdf)
 ```
 
-The wrapper of a frame whose geometry columns name their
-CRS, or of one whose geometry names none (WKB, a plain `bbox` Struct) and a CRS in any form,
-which becomes their label. It has `.frame`, `.crs` (a `pyproj.CRS`), `.projjson`,
-`.with_frame()` (a frame whose geometry names no CRS gets this model's), `.equals()`,
-`.write_parquet()` and `BimDataFrame.read_parquet()`, and every Polars DataFrame method.
+The BIM CRS of a model as a `pyproj.CRS`, like `GeoDataFrame.crs`. Raises when the frame has no
+geometry column in the BIM CRS, or when those columns name no CRS or different ones. Every function
+that takes a BimDataFrame does the same check.
 
 ### concat
 
 ```python
-concat(bdfs, *, how="vertical")
+concat(bimdfs, *, how="vertical")
 ```
 
-Stacks BimDataFrames (or Polars frames that
-`BimDataFrame` takes) in one BIM CRS like `pl.concat` (`how` is `"vertical"`, `"diagonal"`
-or their `_relaxed` variants); models in different CRSs are refused.
+Stacks models in one BIM CRS like `pl.concat` (`how` is `"vertical"`, `"diagonal"` or their
+`_relaxed` variants). Models in different CRSs are refused.
+
+### write_parquet
+
+```python
+write_parquet(bimdf, file, **kwargs)
+```
+
+Writes a model to Parquet, as GeoParquet when it has a `geog`, `footprint` or `lightbim` column. The
+keyword arguments go to Polars' `write_parquet`. See [GeoParquet](../guides/geoparquet.md).
+
+### read_parquet
+
+```python
+read_parquet(source)
+```
+
+Reads a file that `write_parquet` or Polars wrote, CRS included. The
+`bimpolars` key of the Parquet file metadata holds the layout version, 4, and repeats the CRS of the
+`mesh` column for readers that skip Arrow extension types. Files of version 3 (the mesh as vertices,
+faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
 
 ### properties_series
 
@@ -134,7 +140,7 @@ named sets of values.
 ### simple_features
 
 ```python
-simple_features(bdf, *, lightbim=False, kind=None)
+simple_features(bimdf, *, lightbim=False, kind=None)
 ```
 
 Adds the plan footprint of every row
@@ -154,12 +160,12 @@ with a mesh, in two columns, and with `lightbim=True` the three columns of
 
 Every row's `container` must be in the frame: filter the elements, but keep the spatial
 rows, or `simple_features` raises. For shapely, decode the column with
-`bimpolars.geometry.geometries(bdf["footprint"])`.
+`bimpolars.geometry.geometries(bimdf["footprint"])`.
 
 ### lightbim_features
 
 ```python
-bimpolars.lightbim.lightbim_features(bdf, *, kind=None)
+bimpolars.lightbim.lightbim_features(bimdf, *, kind=None)
 ```
 
 The LightBIM columns on their own,
@@ -190,7 +196,7 @@ engineering_crs(name, *, unit, datum)
 
 A plain EngineeringCRS as PROJJSON in a given
 length unit (a known name, a `LinearUnit(name, conversion_factor)`, or a CRS or a model whose
-unit it copies), which a model without georeferencing gets. `bdf.crs.axis_info[0].unit_name`
+unit it copies), which a model without georeferencing gets. `bim.bim_crs(bimdf).axis_info[0].unit_name`
 reads the unit back.
 
 ## glTF
@@ -198,7 +204,7 @@ reads the unit back.
 ### element_meshes_glb
 
 ```python
-element_meshes_glb(bdf, *, normals=True)
+element_meshes_glb(bimdf, *, normals=True)
 ```
 
 The meshes as binary glTF (`bytes`), in meters,

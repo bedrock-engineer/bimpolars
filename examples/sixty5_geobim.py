@@ -21,8 +21,8 @@
 # ]
 #
 # [tool.uv.sources]
-# # bimpolars from this checkout, specklewidgets from GitHub
-# bimpolars = { path = "..", editable = true }
+# # the last bimpolars whose BimDataFrame specklewidgets can draw, until kijkdoos replaces it
+# bimpolars = { git = "https://github.com/bedrock-engineer/bimpolars", rev = "af96b573a0f1313bbc249d1776ea0d38946e0ef1" }
 # specklewidgets = { git = "https://github.com/bedrock-engineer/specklestuff" }
 # ///
 
@@ -102,7 +102,7 @@ def _(mo):
 
     It is the test dataset for the research question *how do we define an Engineering CRS in a geospatial database (PostGIS, DuckDB spatial, GeoPackage)?* The functions and widgets are under Implementation at the bottom.
 
-    Run it from a checkout of bimpolars with `uvx marimo edit --sandbox examples/sixty5_geobim.py`: the header installs bimpolars from the checkout and specklewidgets from GitHub. The NSGI grids make PROJ follow RDNAPTRANS™2018 (see *`geom` → RD New + NAP → `geog`*), and the GeoSpeckle Viewer loads its surroundings from PDOK and OpenStreetMap.
+    Run it from a checkout of bimpolars with `uvx marimo edit --sandbox examples/sixty5_geobim.py`: the header installs bimpolars and specklewidgets from GitHub, bimpolars at the last version whose BimDataFrame is a class, which specklewidgets needs. The NSGI grids make PROJ follow RDNAPTRANS™2018 (see *`geom` → RD New + NAP → `geog`*), and the GeoSpeckle Viewer loads its surroundings from PDOK and OpenStreetMap.
     """)
     return
 

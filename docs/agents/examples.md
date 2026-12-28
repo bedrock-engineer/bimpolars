@@ -16,10 +16,12 @@ versions from Speckle and pushes them to the bucket; the copy here reads the buc
 ## Headers
 
 Each notebook has a PEP 723 header that `marimo edit --sandbox` and `uv run --script` honour:
-bimpolars from this checkout (`{ path = "..", editable = true }`, relative to the notebook) and
-specklewidgets from specklestuff's main on GitHub. So the examples follow this checkout and
-specklestuff's main: a change to an API they use needs the examples changed in the same PR,
-and specklewidgets has to work with that change on its main. List every package a notebook
+specklewidgets from specklestuff's main on GitHub, and bimpolars from GitHub at af96b57, the last
+commit whose `mesh` (#62) and `BimDataFrame` class (#66) specklewidgets can draw. specklewidgets
+isn't developed further; kijkdoos replaces it. So until its widget can be installed, the notebooks
+don't follow this checkout: leave their code on the API of that commit. When kijkdoos takes over,
+point bimpolars back at the checkout (`{ path = "..", editable = true }`, relative to the notebook),
+and change the notebooks in the same PR as an API they use. List every package a notebook
 imports in its header: the sandbox adds a missing one to the file.
 
 ## Checks

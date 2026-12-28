@@ -32,7 +32,7 @@ uv add "bimpolars @ git+https://github.com/bedrock-engineer/bimpolars"
 
 ## Describe the elements
 
-A BimDataFrame starts as a Polars DataFrame with one row per element. The ids are those of the
+A BimDataFrame is a Polars DataFrame with one row per element. The ids are those of the
 original. The wall, the windows and the room are all boxes, so a `bbox` column is enough geometry:
 
 ```python
@@ -88,24 +88,23 @@ The storey has no geometry. It's still a row, because the wall and the room are 
 Numbers aren't geometry until you know what they're measured in and from where:
 
 ```python
-bim.BimDataFrame(elements)
+bim.bim_crs(elements)
 ```
 
 ```text
-ValueError: no geometry column of the frame names a CRS: pass the BIM CRS,
-BimDataFrame(frame, crs)
+ValueError: the frame's bbox column names no CRS: label the frame with
+bimpolars.set_crs(frame, crs)
 ```
 
 This model has its own origin and is in meters. That's an *engineering CRS*:
 
 ```python
 crs = bim.engineering_crs("Hello Wall", unit="metre")
-bimdf = bim.BimDataFrame(elements, crs)
+bimdf = bim.set_crs(elements, crs)
 bimdf.select("name", "class", "bbox")
 ```
 
 ```text
-BimDataFrame(5 rows, crs='Hello Wall')
 shape: (5, 3)
 ┌────────────┬───────────────────┬────────────────────────────────┐
 │ name       ┆ class             ┆ bbox                           │
@@ -222,7 +221,6 @@ bim.to_crs(bimdf, "EPSG:7415").select("name", "bbox")
 ```
 
 ```text
-BimDataFrame(5 rows, crs='Amersfoort / RD New + NAP height')
 shape: (5, 2)
 ┌────────────┬─────────────────────────────────┐
 │ name       ┆ bbox                            │
@@ -243,8 +241,8 @@ to the map grid. [Georeferencing](guides/georeferencing.md) explains both.
 ## Save it
 
 ```python
-bimdf.write_parquet("hello-wall.parquet")
-bim.read_parquet("hello-wall.parquet").crs.name
+bim.write_parquet(bimdf, "hello-wall.parquet")
+bim.bim_crs(bim.read_parquet("hello-wall.parquet")).name
 ```
 
 ```text

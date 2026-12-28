@@ -17,8 +17,8 @@
 # ]
 #
 # [tool.uv.sources]
-# # bimpolars from this checkout, specklewidgets from GitHub
-# bimpolars = { path = "..", editable = true }
+# # the last bimpolars whose BimDataFrame specklewidgets can draw, until kijkdoos replaces it
+# bimpolars = { git = "https://github.com/bedrock-engineer/bimpolars", rev = "af96b573a0f1313bbc249d1776ea0d38946e0ef1" }
 # specklewidgets = { git = "https://github.com/bedrock-engineer/specklestuff" }
 # ///
 
@@ -92,7 +92,8 @@ def _(mo):
 
     Run it from a checkout of bimpolars with
     `uvx marimo edit --sandbox examples/rvt_advanced_sample_geobim.py`: the header installs
-    bimpolars from the checkout and specklewidgets from GitHub. The NSGI grids make PROJ follow
+    bimpolars and specklewidgets from GitHub, bimpolars at the last version whose BimDataFrame is a
+    class, which specklewidgets needs. The NSGI grids make PROJ follow
     RDNAPTRANS™2018, and the GeoSpeckle Viewers load their surroundings from PDOK and
     OpenStreetMap. The functions are under Implementation at the bottom.
     """)

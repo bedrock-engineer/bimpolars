@@ -30,7 +30,8 @@ PDOK's 3D BAG.
 ## The BimDataFrame
 
 A `BimDataFrame` holds building elements, one per row, with an id and geometry in one known
-coordinate reference system: the BIM CRS.
+coordinate reference system: the BIM CRS. It isn't a class, but a plain Polars DataFrame, so
+Polars works on it directly, and GeoPolars on its geometry columns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bim-dataframe-dark.svg">
@@ -55,8 +56,8 @@ decides what belongs together, not the model, so the buildings of a whole site f
 The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS, in the model's own
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
-Some of this isn't in the code yet. The `BimDataFrame` constructor checks the geometry and its CRS,
-but not `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+Some of this isn't in the code yet. The bimpolars functions check that the geometry has one BIM CRS,
+but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
@@ -128,7 +129,7 @@ Those numbers can go next to a cone penetration test. The footprints can go on a
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
-bim.simple_features(elements).write_parquet("sixty5.parquet")
+bim.write_parquet(bim.simple_features(elements), "sixty5.parquet")
 
 import geopandas
 
@@ -162,15 +163,16 @@ from the test data (`bimpolars.data`):
   points, places them in Amsterdam Noord in one georeferenced BIM CRS, combines architecture
   and structure into one model, and writes GeoParquet.
 
-Run one from a checkout, in a sandbox that its header sets up (bimpolars from the checkout,
-specklewidgets from GitHub):
+Run one from a checkout, in a sandbox that its header sets up:
 
 ```sh
 uvx marimo edit --sandbox examples/sixty5_geobim.py
 ```
 
-The 3D viewer in both notebooks doesn't work right now: specklewidgets reads an older form of the
-`mesh` column. [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) will replace it.
+Both notebooks install an older bimpolars from GitHub, because specklewidgets can't draw the plain
+DataFrames of this one. So their code still has a `BimDataFrame` class, with `bimdf.crs` instead of
+`bim.bim_crs(bimdf)`. They'll use this version once
+[kijkdoos](https://github.com/bedrock-engineer/kijkdoos) replaces specklewidgets in them.
 
 ## Guide
 
@@ -178,7 +180,7 @@ Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or he
 
 - [Getting started](docs/src/content/docs/getting-started.md): build a BimDataFrame by hand, from
   buildingSMART's Hello Wall
-- [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): the CRS, polars methods and Parquet
+- [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
 - [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
 - [Functions](docs/src/content/docs/reference/functions.md): every public function
 - [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
