@@ -218,7 +218,7 @@ def _geometry(meshes: pl.Series, scale: float) -> tuple[_Floats, _Ints, list[_Ma
 
 
 def _shortest(colour: npt.NDArray[np.float32]) -> tuple[float, float, float, float]:
-    """A float32 colour as the shortest decimals that read back as it: 0.7, not 0.699999988."""
+    """A float32 colour as the shortest decimals that read back as it: 0.2, not 0.200000003."""
     values = [float(str(value)) for value in colour.astype(np.float32)]
     return (values[0], values[1], values[2], values[3])
 

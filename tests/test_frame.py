@@ -7,7 +7,7 @@ import pyproj
 import pytest
 import shapely
 
-import bimpolars as bpl
+import bimpolars as bim
 from bimpolars import (
     BBOX_DTYPE,
     MESH_DTYPE,
@@ -97,11 +97,11 @@ def test_a_frame_without_one_bim_crs_is_refused(small: pl.DataFrame) -> None:
         bim_crs(small.with_columns(footprint))
     # every bimpolars function checks its frame the same way
     with pytest.raises(ValueError, match="none of them"):
-        bpl.to_crs(small.drop("bbox", "mesh"), "EPSG:7415")
+        bim.to_crs(small.drop("bbox", "mesh"), "EPSG:7415")
     with pytest.raises(ValueError, match="different CRSs"):
-        bpl.simple_features(small.with_columns(footprint))
+        bim.simple_features(small.with_columns(footprint))
     with pytest.raises(ValueError, match="names no CRS"):
-        bpl.element_meshes_glb(as_wkb(small))
+        bim.element_meshes_glb(as_wkb(small))
 
 
 def test_set_crs_labels_a_frame_in_any_form(small: pl.DataFrame) -> None:
@@ -131,23 +131,23 @@ def test_text_that_is_no_crs_is_refused(small: pl.DataFrame) -> None:
 
 
 def test_concat_stacks_models_in_one_crs(small: pl.DataFrame) -> None:
-    both = bpl.concat([small, small])
+    both = bim.concat([small, small])
     assert bim_crs(both) == bim_crs(small)
     assert len(both) == 4
     assert both.equals(pl.concat([small, small]))  # polars stacks the same CRS text too
     with_extra = small.with_columns(extra=pl.lit(1))
-    assert bpl.concat([small, with_extra], how="diagonal")["extra"].to_list() == [
+    assert bim.concat([small, with_extra], how="diagonal")["extra"].to_list() == [
         None,
         None,
         1,
         1,
     ]
     with pytest.raises(ValueError, match=r"one BIM CRS.*'Small model', 'Amersfoort"):
-        bpl.concat([small, set_crs(small, "EPSG:7415")])
+        bim.concat([small, set_crs(small, "EPSG:7415")])
     with pytest.raises(TypeError, match="polars DataFrame"):
-        bpl.concat([small, "small"])  # type: ignore[list-item]
+        bim.concat([small, "small"])  # type: ignore[list-item]
     with pytest.raises(ValueError, match="at least one"):
-        bpl.concat([])
+        bim.concat([])
 
 
 def test_the_same_crs_written_two_ways_is_one_crs(small: pl.DataFrame) -> None:
@@ -155,12 +155,12 @@ def test_the_same_crs_written_two_ways_is_one_crs(small: pl.DataFrame) -> None:
     sorted_keys = json.loads(json.dumps(bim_projjson(rd), sort_keys=True))
     other_text = set_crs(small, sorted_keys)
     assert crs_label(other_text.schema["bbox"]) != crs_label(rd.schema["bbox"])
-    both = bpl.concat([rd, other_text])
+    both = bim.concat([rd, other_text])
     assert both.schema == rd.schema  # relabelled with the first model's text
     # Engineering CRSs that differ only by name are two CRSs, which pyproj's == does not tell
     other = set_crs(small, engineering_crs("Other model", unit="millimetre"))
     with pytest.raises(ValueError, match="'Small model', 'Other model'"):
-        bpl.concat([small, other])
+        bim.concat([small, other])
 
 
 def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:

@@ -22,10 +22,10 @@ That has two advantages:
 > bimpolars is a concept in the prototype stage. Columns and functions still change without
 > notice.
 
-The [demo](https://bedrock-engineer.github.io/bimpolars/) shows the structural model of Sixty5, a
+The [demo](https://bedrock-engineer.github.io/kijkdoos/) shows the structural model of Sixty5, a
 building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
-The viewer comes from [specklewidgets](https://github.com/bedrock-engineer/specklestuff), and the
-neighbors from PDOK's 3D BAG.
+The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
+PDOK's 3D BAG.
 
 ## The BimDataFrame
 
@@ -47,7 +47,7 @@ decides what belongs together, not the model, so the buildings of a whole site f
 | `name`, `properties` | The element's name, and its property and quantity sets |
 | `container`, `elevation` | The `id` of the storey the element is in, and the level of a storey |
 | `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
-| `mesh` | The shape as triangles |
+| `mesh` | The shape as triangles, with a matrix that [puts it in its place](docs/src/content/docs/meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
 | `bbox` | The box around the element, along the axes of the BIM CRS, to search quickly |
@@ -108,7 +108,7 @@ crs = bim.georeferenced_bim_crs(
 rd = bim.to_crs(bim.set_crs(bimdf, crs), "EPSG:7415")
 
 piles = rd.filter(pl.col("class") == "IfcPile")
-tip = pl.col("bbox").ext.storage().struct.field("zmin").round(2)
+tip = pl.col("bbox").ext.storage().struct.field("zmin").round(1)
 print(piles.group_by(tip.alias("tip in m NAP")).len("piles").sort("piles", descending=True))
 ```
 
@@ -119,8 +119,8 @@ shape: (2, 2)
 │ ---          ┆ ---   │
 │ f64          ┆ u32   │
 ╞══════════════╪═══════╡
-│ -10.78       ┆ 145   │
-│ -11.78       ┆ 1     │
+│ -10.8        ┆ 145   │
+│ -11.8        ┆ 1     │
 └──────────────┴───────┘
 ```
 
@@ -169,15 +169,24 @@ specklewidgets from GitHub):
 uvx marimo edit --sandbox examples/sixty5_geobim.py
 ```
 
+The 3D viewer in both notebooks doesn't work right now: specklewidgets reads an older form of the
+`mesh` column. [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) will replace it.
+
 ## Guide
 
-- [The BimDataFrame](docs/guide/bim-dataframe.md): the CRS, polars methods and Parquet
-- [Functions](docs/guide/functions.md): every public function
-- [Georeferencing](docs/guide/georeferencing.md): placing a model on earth
-- [GeoParquet](docs/guide/geoparquet.md): what is in the file, and how other tools read it
-- [LightBIM](docs/guide/lightbim.md): elements as axes and planes
-- [glTF](docs/guide/gltf.md): meshes for CesiumJS, three.js and Blender
-- [Speckle](docs/guide/speckle.md): reading Speckle versions and bundles
+Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or here:
+
+- [Getting started](docs/src/content/docs/getting-started.md): build a BimDataFrame by hand, from
+  buildingSMART's Hello Wall
+- [The BimDataFrame](docs/src/content/docs/bim-dataframe.md): the CRS, polars methods and Parquet
+- [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
+- [Functions](docs/src/content/docs/reference/functions.md): every public function
+- [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
+- [Georeferencing](docs/src/content/docs/guides/georeferencing.md): placing a model on earth
+- [GeoParquet](docs/src/content/docs/guides/geoparquet.md): what is in the file, and how other tools read it
+- [LightBIM](docs/src/content/docs/guides/lightbim.md): elements as axes and planes
+- [glTF](docs/src/content/docs/guides/gltf.md): meshes for CesiumJS, three.js and Blender
+- [Speckle](docs/src/content/docs/guides/speckle.md): reading Speckle versions and bundles
 
 ## Why isn't it in Rust?
 

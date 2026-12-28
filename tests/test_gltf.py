@@ -28,7 +28,7 @@ from bimpolars.crs import as_linear_unit
 from bimpolars.frame import bim_projjson
 from bimpolars.gltf import _FLOAT, _UNSIGNED_INT, _UNSIGNED_SHORT, UNIT, Y_UP_ROTATION
 from bimpolars.mesh import mesh_arrays
-from tests.synthetic import SPATIAL, box, merged, mesh_rows, model, stored
+from tests.synthetic import SPATIAL, box, linear, merged, mesh_rows, model, stored
 
 GREY = [0.7, 0.7, 0.7, 1.0]
 BLUE = [0.2, 0.3, 0.8, 1.0]
@@ -149,7 +149,13 @@ def test_one_primitive_and_material_per_style(styled_model: pl.DataFrame) -> Non
     assert gltf["scenes"] == [{"nodes": [0]}]
     materials = gltf["materials"]
     assert [m["name"] for m in materials] == ["Concrete", "Glass", "Steel"]
-    assert [m["pbrMetallicRoughness"]["baseColorFactor"] for m in materials] == [GREY, GLASS, BLUE]
+    # glTF's baseColorFactor is linear; the styles are sRGB, as IFC and Speckle give them
+    assert [m["pbrMetallicRoughness"]["baseColorFactor"] for m in materials] == [
+        pytest.approx(linear(colour), abs=1e-7) for colour in (GREY, GLASS, BLUE)
+    ]
+    assert materials[0]["pbrMetallicRoughness"]["baseColorFactor"] == pytest.approx(
+        [0.4479, 0.4479, 0.4479, 1.0], abs=1e-4
+    )
     assert [m.get("alphaMode") for m in materials] == [None, "BLEND", None]
     assert all(m["doubleSided"] for m in materials)
     assert all(m["pbrMetallicRoughness"]["metallicFactor"] == 0.0 for m in materials)

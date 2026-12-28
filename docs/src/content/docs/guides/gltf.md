@@ -1,4 +1,7 @@
-# glTF
+---
+title: glTF
+description: Write the meshes as glTF for CesiumJS, three.js and Blender.
+---
 
 `element_meshes_glb` writes the meshes as [binary glTF 2.0](https://registry.khronos.org/glTF/)
 (`.glb`), the format CesiumJS, three.js, Blender and most 3D viewers load:
@@ -10,9 +13,10 @@ structure = bdf.filter(pl.col("class").is_in(["IfcColumn", "IfcBeam"]))
 Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
 ```
 
-- One primitive and one material per style: the faces of every mesh are grouped by the
-  `(name, rgba)` of their style, so a viewer colors the model as its authoring tool did
-  (translucent styles get `alphaMode` BLEND). `IfcOpeningElement` rows are left out: their
+- One primitive per material: the triangles of all elements are grouped by the name and
+  `base_color` of their material, so a viewer colors the model as its authoring tool did
+  (translucent materials get `alphaMode` BLEND). The file is one merged mesh, not a node per
+  element. `IfcOpeningElement` rows are left out: their
   mesh is the void they cut.
 - Meters, from the model's unit (`bdf.crs.axis_info[0]`), as glTF requires. The root node
   carries the BIM CRS as `extras.crs` and, next to it, `extras.unit` (`"metre"`): the CRS
@@ -26,7 +30,6 @@ Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
   and the matrix of `linearized_site_to_ecef`.
 - `normals=True` (the default) writes flat-shaded triangles: every triangle gets its own
   three vertices with the face normal, because the meshes share vertices between faces of
-  different orientation. `normals=False` writes the vertices and faces as the `mesh` column
-  holds them, indexed and about a quarter of the size, without normals: a glTF reader then
+  different orientation. `normals=False` writes the vertices once, indexed and about a quarter of the size, without normals: a glTF reader then
   computes flat normals (the specification requires it), though CesiumJS renders such a model
   unlit and three.js smooths it.

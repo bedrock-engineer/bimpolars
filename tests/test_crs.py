@@ -56,9 +56,9 @@ def test_engineering_crs_copies_the_unit_of_a_crs_or_a_model() -> None:
 def test_import_bimpolars_is_all_a_notebook_needs() -> None:
     """Georeferencing and the test data are on the package itself, without more imports."""
     code = (
-        "import bimpolars as bpl\n"
-        "print(bpl.georeferenced_bim_crs.__module__, bpl.set_crs.__module__,"
-        " bpl.to_crs.__module__, bpl.with_geog.__module__, bpl.data.fetch.__module__)"
+        "import bimpolars as bim\n"
+        "print(bim.georeferenced_bim_crs.__module__, bim.set_crs.__module__,"
+        " bim.to_crs.__module__, bim.with_geog.__module__, bim.data.fetch.__module__)"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
