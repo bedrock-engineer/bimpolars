@@ -1,6 +1,6 @@
 [project]
 name = "bimpolars"
-version = "0.1.0"
+version = "0.2.0"
 dynamic = ["readme"]
 description = "Building Information Models in polars DataFrames with geometry columns"
 license = "Apache-2.0"
