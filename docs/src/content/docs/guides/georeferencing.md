@@ -1,4 +1,7 @@
-# Georeferencing
+---
+title: Georeferencing
+description: Place a model on earth, and move it to a map CRS or to longitude and latitude.
+---
 
 The georeferencing functions live in `bimpolars.geobim` and on the package itself. A model from
 a reader sits in its own coordinates; georeferencing says where that is on earth:
@@ -15,7 +18,7 @@ crs = bim.georeferenced_bim_crs(
 site = bim.set_crs(bdf, crs)  # the same geometry, now in a georeferenced BIM CRS
 rd = bim.to_crs(site, "EPSG:7415")  # meshes, footprints, bbox and levels in RD New + NAP metres
 rd.write_parquet("sixty5_rd.parquet")  # GeoParquet with EPSG:7415
-geographic = bim.to_crs(site, "OGC:CRS84h")  # the whole model in lon, lat, ellipsoidal height
+ecef = bim.to_crs(site, "EPSG:4978")  # the whole model in earth-centered coordinates, for a globe
 
 site = bim.with_geog(site)  # + geog: the footprints in OGC:CRS84h, next to the site's own
 site.write_parquet("sixty5_geog.parquet")  # GeoParquet with geog as the primary geometry
@@ -37,15 +40,15 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   user input such as `"EPSG:7415"`): it relabels the geometry columns and leaves the
   coordinates alone, like `GeoDataFrame.set_crs`. The CRS must have three axes.
 - `to_crs(bdf, crs)`: moves the model to another CRS with one pyproj transformation, like
-  `GeoDataFrame.to_crs`: the `mesh` vertices, the geometry columns in the BIM CRS
+  `GeoDataFrame.to_crs`: the `mesh` matrices (see [Meshes and CRSs](../meshes.md)), the geometry columns in the BIM CRS
   (`footprint` and `lightbim`; never `geog`) and the storey `elevation`s (at the plan center of the
   model) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
   the old `bbox` when the frame has no `mesh` column) and the footprints are kept inside it.
-  The target must have three axes, so that the meshes keep one unit per axis: `"EPSG:7415"`,
-  not `"EPSG:28992"`.
+  The target must have three axes, `"EPSG:7415"` and not `"EPSG:28992"`, and a mesh can't go to
+  longitude and latitude: use `with_geog` for the footprints.
   `native_geom` keeps its sweeps only under an affine transformation (to the `compound_crs`
   of a georeferenced BIM CRS, for instance): the matrix is composed onto each sweep's
-  `placement`, scale included, and the profile and depth stay in the sweep's own unit. A geographic, geocentric or
+  `placement`, scale included, and the profile and depth stay in the sweep's own unit. A geocentric or
   differently projected target nulls it. `lightbim_qa.deviation`, a length, is scaled by the
   same matrix into the target's unit (1500 mm becomes 1.5 m in EPSG:7415), and nulled when the
   transformation is not affine. A derived CRS is passed through its base CRS, because PROJ

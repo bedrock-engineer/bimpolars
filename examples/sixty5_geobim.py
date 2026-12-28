@@ -56,7 +56,7 @@ def _():
     from specklewidgets.bim import bim_collection
     from specklewidgets.geo import bag_panden_under, osm_ground_map, pdok_3d_buildings
 
-    import bimpolars as bpl
+    import bimpolars as bim
     from bimpolars.geometry import crs_label, geometries
 
     return (
@@ -66,7 +66,7 @@ def _():
         anywidget,
         bag_panden_under,
         bim_collection,
-        bpl,
+        bim,
         crs_label,
         earcut,
         geometries,
@@ -118,10 +118,10 @@ def _(mo):
 
 
 @app.cell
-def _(bpl):
+def _(bim):
     # The bimpolars test data: fetch downloads the IFC from the bimpolars bucket on first use,
     # or finds it in BIMPOLARS_DATA_DIR
-    ifc_path = bpl.data.fetch("sixty5_O-S1-CON-structural-engineering.ifc")
+    ifc_path = bim.data.fetch("sixty5_O-S1-CON-structural-engineering.ifc")
     return (ifc_path,)
 
 
@@ -139,12 +139,12 @@ def _(ifc, ifc_path):
 
 
 @app.cell
-def _(bpl, model):
+def _(bim, model):
     # Every product of the IFC as one row: its mesh tessellated by ifcopenshell in the model's
     # millimeters, its property sets as Structs, its storey as container
-    bim = bpl.read_ifc(model)
-    bim
-    return (bim,)
+    bimdf = bim.read_ifc(model)
+    bimdf
+    return (bimdf,)
 
 
 @app.cell(hide_code=True)
@@ -192,8 +192,8 @@ def _(
     ORTHOGONAL_HEIGHT,
     X_AXIS_ABSCISSA,
     X_AXIS_ORDINATE,
+    bimdf,
     bim,
-    bpl,
     math,
     pyproj,
 ):
@@ -203,11 +203,11 @@ def _(
     # The rotation from grid north, as IfcMapConversion gives it: the direction of the site x-axis
     # in the grid
     ROTATION = math.degrees(math.atan2(X_AXIS_ORDINATE, X_AXIS_ABSCISSA))
-    bim_crs = bpl.georeferenced_bim_crs(
-        "EPSG:7415", EASTINGS, NORTHINGS, ORTHOGONAL_HEIGHT, ROTATION, unit=bim, name="Sixty5"
+    bim_crs = bim.georeferenced_bim_crs(
+        "EPSG:7415", EASTINGS, NORTHINGS, ORTHOGONAL_HEIGHT, ROTATION, unit=bimdf, name="Sixty5"
     )
     {
-        "model unit": bim.crs.axis_info[0].unit_name,
+        "model unit": bimdf.crs.axis_info[0].unit_name,
         "rotation from grid north [deg]": ROTATION,
         "CRS type": bim_crs.type_name,
     }
@@ -236,14 +236,14 @@ def _(mo):
 
 
 @app.cell
-def _(bpl, math, mo, pyproj, bim_crs):
+def _(bim, math, mo, pyproj, bim_crs):
     _to_etrs89 = pyproj.Transformer.from_crs(bim_crs, 4937, always_xy=True, allow_ballpark=False)
     assert math.isfinite(_to_etrs89.transform(0, 0, 0)[0]), (
         "RDNAPTRANS grids unavailable: install them or allow PROJ network access"
     )
     # One 4x4 from site meters to ECEF meters (WGS 84 geocentric, which EPSG takes as equal to
     # ETRS89) for Cesium, linearized at the nulpunt (site 0, 0, 0)
-    site_to_ecef = bpl.linearized_site_to_ecef(bim_crs)
+    site_to_ecef = bim.linearized_site_to_ecef(bim_crs)
     mo.vstack([mo.md(f"`to_etrs89`: {_to_etrs89.description}"), site_to_ecef])
     return (site_to_ecef,)
 
@@ -315,8 +315,8 @@ def _(ifc, mo, model, pl):
 
 
 @app.cell(hide_code=True)
-def _(bim, bpl, pl, bim_crs):
-    sixty5 = bpl.with_geog(bpl.simple_features(bpl.set_crs(bim, bim_crs), lightbim=True))
+def _(bimdf, bim, pl, bim_crs):
+    sixty5 = bim.with_geog(bim.simple_features(bim.set_crs(bimdf, bim_crs), lightbim=True))
     sixty5.frame.filter(pl.col("lightbim").is_not_null()).group_by(
         "class",
         member=pl.col("lightbim_kind").struct.field("member"),
@@ -502,8 +502,8 @@ def _(mo):
 
 
 @app.cell
-def _(bpl, mo, sixty5):
-    cesium_glb = bpl.element_meshes_glb(sixty5)
+def _(bim, mo, sixty5):
+    cesium_glb = bim.element_meshes_glb(sixty5)
     mo.md(f"`cesium_glb`: {len(cesium_glb) / 1e6:.1f} MB of binary glTF")
     return (cesium_glb,)
 
@@ -608,7 +608,7 @@ def _(
         """The LightBIM features of a model as the v3 objects of one Speckle model, root first.
 
         Args:
-            bdf: A BimDataFrame with the lightbim column of bpl.simple_features(..., lightbim=True).
+            bdf: A BimDataFrame with the lightbim column of bim.simple_features(..., lightbim=True).
 
         Returns:
             The parsed objects, as models_gz takes them.

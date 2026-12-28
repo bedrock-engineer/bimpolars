@@ -1,4 +1,7 @@
-# Speckle
+---
+title: Speckle
+description: Read a Speckle version into a BimDataFrame.
+---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
 version's v3 objects: the JSON graph of a root collection, `DataObject`s with their
@@ -60,7 +63,7 @@ same.equals(bdf)  # True: the bucket's objects were built the same way
   their `elevation` and the id `level-<node id>`, and every element's `container` points at
   its level, so `simple_features` places the footprints at the level. Without one, `container`
   and `elevation` are null.
-- `mesh` and `bbox` in the model's units; quads and n-gons are fan-triangulated. A style is the
+- `mesh` and `bbox` in the model's CRS; quads and n-gons are fan-triangulated. A material is the
   `RenderMaterial` the root's `renderMaterialProxies` give the mesh, its element or its
   instance; a definition's mesh without one gets, with a bundle, the material the envelope
   attaches to the bundle geometry it came from (`def-geo-<geometry index>`). The first proxy
