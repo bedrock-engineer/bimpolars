@@ -139,14 +139,15 @@ geodf.crs.name  # 'Amersfoort / RD New + NAP height'
 
 ## Install
 
-bimpolars isn't on PyPI yet. Install it from GitHub, for Python 3.12 or newer:
+Install it from PyPI, for Python 3.12 or newer:
 
 ```sh
-uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
+uv add "bimpolars[ifc]"  # or: pip install "bimpolars[ifc]"
 ```
 
 The extra `[ifc]` adds ifcopenshell, which `read_ifc` needs. The extra `[speckle]` adds specklepy,
-which is only needed to build objects from a Speckle bundle.
+which is only needed to build objects from a Speckle bundle. For the latest `main`, install from
+GitHub: `uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"`.
 
 ## Examples
 
@@ -196,11 +197,31 @@ heavy work on columns already runs in their Rust. A Rust core for bimpolars make
 
 ```sh
 uv sync
-uv run pytest            # BIMPOLARS_DATA_DIR=/path/to/mirror to use local test data
-uv run pytest -m slow    # only the slow tests, such as the 343 MB architectural model
-uv run mypy src
-uv run ruff check && uv run ruff format --check
+uv run task -l              # the tasks
+uv run task test            # BIMPOLARS_DATA_DIR=/path/to/mirror to use local test data
+uv run task test -m slow    # only the slow tests, such as the 343 MB architectural model
+uv run task typecheck
+uv run task lint
+uv run task format
+uv run task build           # type-checks, then builds the wheel and sdist into dist/
 ```
+
+### Release
+
+From an up-to-date `main`, run the slow tests, then:
+
+```sh
+uv run task release 0.2.0   # or patch, minor, major
+```
+
+The task runs the lint, type and test checks, sets the version in `pyproject.toml` and
+`uv.lock`, commits `Release py-0.2.0`, tags `py-0.2.0` and pushes both. The tag starts
+`.github/workflows/release-python.yml`, which checks the tag against the version, builds the
+wheel and sdist, publishes them to PyPI through trusted publishing (no token) and makes the
+GitHub release. The names follow polars, whose `py-` tags leave `rs-` to a Rust crate. Run the
+workflow by hand on a branch (Actions, Release Python, Run workflow) for a dry run that builds
+and checks the package without publishing. PyPI never takes a version twice: when a publish
+fails halfway, release the next patch.
 
 ## Credits
 

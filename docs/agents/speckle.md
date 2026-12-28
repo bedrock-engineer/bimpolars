@@ -66,7 +66,8 @@ the folder (`_FolderModel`, whose `close()`, and so `with`, keeps the folder; sp
 deletes it), with two fixes on the Base tree before serialization:
 
 - The own geometry of an element that has placements (`base_projection._geometry_object`,
-  private like `_materials`, hence the exact pin `specklepy[bundle]==2026.9.1`) is inserted
+  private like `_materials`, hence `specklepy[bundle]>=2026.9.1,<2026.10`: check a new
+  specklepy minor against `tests/test_bundle.py` before widening it) is inserted
   before its first placement, which is renamed `<applicationId>-instance-0` (before the first
   `-instance-N` if there is no plain one, at the root if there is none; never dropped).
 - The material proxies get `def-geo-<k>` targets for the definition geometry the envelope's
