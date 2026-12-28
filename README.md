@@ -133,7 +133,7 @@ geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footpr
 geodf.crs.name  # 'Amersfoort / RD New + NAP height'
 ```
 
-## BIM data in 3D and on a map
+## BIM data in geospatial context
 
 [![The structure of Sixty5 in Eindhoven in 3D among its neighbors, beside a map with the footprint of the selected floor](https://raw.githubusercontent.com/bedrock-engineer/kijkdoos/main/docs/images/sixty5.webp)](https://bedrock-engineer.github.io/kijkdoos/)
 
