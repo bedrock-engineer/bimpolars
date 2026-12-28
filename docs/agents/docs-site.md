@@ -21,7 +21,8 @@ pnpm build   # also fails on a broken internal link
   A page shows about 76 characters of code per line. When a rule matters, show the error you get
   for breaking it.
 - Say "you", be blunt about what doesn't work yet, and leave out hype. Write bimpolars in lowercase,
-  Polars and GeoPolars with a capital.
+  Polars and GeoPolars with a capital. Write "BIM DataFrame" where the page explains its rules, and
+  "DataFrame" elsewhere. The variable is `bimdf`.
 - The home page says that bimpolars isn't affiliated with Polars and credits Polars for the bear.
   Keep both.
 - `docs/assets/` holds the logo and the diagram, each in a light and a dark version. The README uses

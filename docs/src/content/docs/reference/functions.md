@@ -14,7 +14,7 @@ Functions without a module in front are on the package itself: `import bimpolars
 read_ifc(source, *, threads=None)
 ```
 
-Reads every product of an IFC into a `BimDataFrame`,
+Reads every product of an IFC into a DataFrame,
 tessellated by ifcopenshell in the model's own coordinates and length unit. The columns:
 
 - `id`, `name`, `class` (Categorical IFC class). Every `IfcProduct` is a row, openings
@@ -48,7 +48,7 @@ read_speckle(objects, bundle=None, *, name=None)
 ```
 
 Reads the v3 objects of a Speckle version
-into a `BimDataFrame`, instances expanded, with the Revit categories, parameters and levels
+into a DataFrame, instances expanded, with the Revit categories, parameters and levels
 of the version's bundle when one is given. See [Speckle](../guides/speckle.md).
 
 ### version_objects
@@ -84,7 +84,7 @@ The local folder of a bundle given as a folder or
 as its URL in the bucket (fetched with `fetch_bundle`), as `read_speckle` and
 `bimpolars.bundle` take it.
 
-## The BimDataFrame
+## The BIM DataFrame
 
 ### bim_crs
 
@@ -94,7 +94,7 @@ bim_crs(bimdf)
 
 The BIM CRS of a model as a `pyproj.CRS`, like `GeoDataFrame.crs`. Raises when the frame has no
 geometry column in the BIM CRS, or when those columns name no CRS or different ones. Every function
-that takes a BimDataFrame does the same check.
+that takes a model does the same check.
 
 ### concat
 

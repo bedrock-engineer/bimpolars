@@ -1,6 +1,6 @@
 ---
 title: Speckle
-description: Read a Speckle version into a BimDataFrame.
+description: Read a Speckle version into a DataFrame.
 ---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
