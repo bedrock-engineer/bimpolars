@@ -37,4 +37,4 @@ SELECT id, ST_Area(footprint) FROM read_parquet('sixty5.parquet') WHERE bbox.xma
 
 `lightbim` is a GeoParquet geometry column too, listed after `footprint` with the same CRS and
 covering: every reduction lies within its row's `bbox`. `mesh` and `native_geom` are not GeoParquet
-geometries; they share the BIM CRS of `bbox`.
+geometries. `mesh` carries its CRS in its own dtype, `native_geom` is in the same BIM CRS.

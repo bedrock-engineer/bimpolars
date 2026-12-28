@@ -29,7 +29,7 @@ decides what belongs together, not the model, so the buildings of a whole site f
 | `name`, `properties` | The element's name, and its property and quantity sets |
 | `container`, `elevation` | The `id` of the storey the element is in, and the level of a storey |
 | `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
-| `mesh` | The shape as triangles |
+| `mesh` | The shape as triangles, with a matrix that [puts it in its place](meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
 | `bbox` | The box around the element, along the axes of the BIM CRS, to search quickly |
@@ -56,10 +56,10 @@ coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't s
 
 A CRS goes in in any form pyproj reads: PROJJSON, a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
 or WKT (`bimpolars.CRSLike`). A `BimDataFrame` stores it as PROJJSON text in the dtypes of its
-geometry columns in the BIM CRS (`bbox`, `footprint`, `lightbim`), which is what its GeoParquet
+geometry columns in the BIM CRS (`mesh`, `bbox`, `footprint`, `lightbim`), which is what its GeoParquet
 and glTF metadata carry, and hands it out as a `pyproj.CRS` (`bimdf.crs`), like
-`GeoDataFrame.crs`, and as a PROJJSON dict (`bimdf.projjson`). `mesh`, `native_geom` and
-`elevation` are in the BIM CRS of `bbox`; `geog` is always OGC:CRS84h. One model has one BIM
+`GeoDataFrame.crs`, and as a PROJJSON dict (`bimdf.projjson`). `native_geom` and
+`elevation` don't name a CRS themselves, and are in the BIM CRS too; `geog` is always OGC:CRS84h. One model has one BIM
 CRS, as one GeoPolars column has one CRS.
 
 Since the CRS travels with the columns, Polars works on the BimDataFrame itself:
@@ -78,4 +78,4 @@ The GeoPolars functions work on the columns (`geopolars.to_wkt("footprint")`,
 CRS), and move a model with `bim.to_crs`, not `geopolars.to_crs`, whose bundled PROJ
 cannot read the grid files of transformations such as RDNAPTRANS2018
 (see [Georeferencing](guides/georeferencing.md)). Polars' `struct` methods refuse a `BoxXYZ`: read
-`bbox` through `pl.col("bbox").ext.storage().struct.field("xmin")`.
+`bbox` through `pl.col("bbox").ext.storage().struct.field("xmin")`, and `mesh` in the same way.

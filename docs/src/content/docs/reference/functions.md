@@ -34,8 +34,10 @@ tessellated by ifcopenshell in the model's own coordinates and length unit. The 
   `direction` and `clipped` (the IFC cut the solid afterwards, by a difference or an
   intersection). Breps and other solids are left out, so a list can describe part of a body;
   null when there is no sweep. LightBIM takes a member's axis or midplane from it.
-- `mesh`: `{vertices, faces, styles}` with flat vertices, faces sorted by style, and each
-  style's `name`, `rgba` and `face_count`; `bbox`: a `geopolars.BoxXYZ` over
+- `mesh`: a `bimpolars.Mesh`, which is a glTF mesh with a CRS: `matrix` puts the element in its
+  place, and `primitives` holds, for every material, the `positions` in the element's own
+  coordinates, `normals` (null for now), the `indices` of the triangles and the `material`. See
+  [Meshes and CRSs](../meshes.md); `bbox`: a `geopolars.BoxXYZ` over
   `{xmin, ymin, zmin, xmax, ymax, zmax}` (`BBOX_DTYPE`), in the model's engineering CRS.
   Rows without geometry have a null `mesh` and `bbox`.
 
@@ -56,8 +58,9 @@ read_parquet(source)
 ```
 
 Reads a `BimDataFrame` back, CRS included: it is in the dtypes. The
-`bimpolars` key of the Parquet file metadata holds the layout version, `{"version": 3}`;
-files of version 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
+`bimpolars` key of the Parquet file metadata holds the layout version, 4, and repeats the CRS of the
+`mesh` column for readers that skip Arrow extension types. Files of version 3 (the mesh as vertices,
+faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
 
 ### version_objects
 
@@ -199,7 +202,7 @@ element_meshes_glb(bdf, *, normals=True)
 ```
 
 The meshes as binary glTF (`bytes`), in meters,
-one primitive and material per style (`name` and `rgba` of the mesh's `styles`), without
+one primitive per material (its `name` and `base_color`), without
 the `IfcOpeningElement` rows. See [glTF](../guides/gltf.md).
 
 ### triangles_glb

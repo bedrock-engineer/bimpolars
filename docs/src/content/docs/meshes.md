@@ -22,8 +22,27 @@ touching a single vertex.
 - **`positions`** are the vertices in the element's own coordinates, close to its own origin.
 - **`matrix`** puts that shape in its place in the BIM CRS.
 
-Two equal columns have the same positions and a different matrix. So you can find repeated shapes
-with a `group_by`: the structural model of Sixty5 has 2,647 meshes, but only 1,211 different shapes.
+Two equal columns have the same positions and a different matrix, so repeated shapes are easy to
+find. The structural model of [Sixty5](guides/ifc.md) has 2,647 meshes, but only 1,211 different
+shapes:
+
+```python
+mesh = pl.col("mesh").ext.storage().struct  # the fields of the mesh column
+bimdf.select(shapes=mesh.field("primitives").drop_nulls().n_unique())
+```
+
+```text
+shape: (1, 1)
+┌────────┐
+│ shapes │
+│ ---    │
+│ u32    │
+╞════════╡
+│ 1211   │
+└────────┘
+```
+
+A primitive holds the positions, the triangles and the material. A mesh has one for every material.
 
 The layout is glTF's, so positions are in meters with y up, and the matrix also turns them to z up
 and to the unit of the CRS. Positions are 32-bit numbers, as graphics cards want them. That's
@@ -55,8 +74,8 @@ needs depends on the move.
 You don't choose between the two: `to_crs` tests the move with PROJ first.
 
 :::note[Very long elements]
-A matrix can't bend an element. Over a single element of about 250 m, such as a tunnel segment, the
-error passes 1 mm, and `to_crs` warns you.
+A matrix can't bend an element. On a non-affine move, a single element of about 300 m, such as a
+sheet pile wall, ends up more than 1 mm off. `to_crs` warns you when that happens.
 :::
 
 ## Where a mesh can go
@@ -77,14 +96,18 @@ A mesh can go to any CRS with three axes that are all lengths.
 - **A map grid with heights**, such as RD New + NAP, to combine a model with maps, terrain and
   boreholes.
 - **ECEF**, with its origin at the center of the earth, for a globe such as CesiumJS.
-- **Not longitude and latitude.** Their axes are in degrees, which makes no sense for a shape in 3D.
-  For a web map, `bim.with_geog` puts the footprints there:
+- **Not longitude and latitude.** Their axes are in degrees, which makes no sense for a shape in 3D:
 
 ```python
-rd = bim.to_crs(bimdf, "EPSG:7415")
-ecef = bim.to_crs(bimdf, "EPSG:4978")
-# adds the column geog: each footprint in OGC:CRS84h
-bimdf = bim.with_geog(bim.simple_features(bimdf))
+bim.to_crs(bimdf, "OGC:CRS84h")
 ```
+
+```text
+ValueError: to_crs cannot move a mesh to 'WGS 84 longitude-latitude-height': no viewer
+draws a mesh in degrees. Use bimpolars.with_geog for maps, or a geocentric CRS such as
+EPSG:4978 for a 3D globe
+```
+
+For a web map, `bim.with_geog` puts the footprints there instead.
 
 [Georeferencing](guides/georeferencing.md) shows how to place a model on earth first.
