@@ -1,10 +1,14 @@
-name: Release
+name: Release Python
 
-# A tag v<version>, pushed by `uv run task release`, publishes that version to PyPI. The task
-# ran the checks on this commit before it tagged it, so this only builds and publishes.
+# Named after polars' release-python.yml, its environment and its py-<version> tags, which
+# leave rs-<version> to a Rust crate. A tag py-<version>, pushed by `uv run task release`,
+# publishes that version to PyPI; the task ran the checks on the tagged commit, so this only
+# builds and publishes. Run it by hand (workflow_dispatch) for a dry run: it builds and checks
+# the package on the chosen branch and publishes nothing.
 on:
   push:
-    tags: ["v*"]
+    tags: ["py-*"]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -16,9 +20,10 @@ jobs:
           python-version: "3.13"
 
       - name: Check the tag matches the version
+        if: github.event_name == 'push'
         run: |
           version="$(uv version --short)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          if [ "py-$version" != "$GITHUB_REF_NAME" ]; then
             echo "Tag $GITHUB_REF_NAME does not match pyproject version $version" >&2
             exit 1
           fi
@@ -29,19 +34,21 @@ jobs:
       - name: Import the built wheel
         run: >-
           uv run --isolated --no-project --with dist/*.whl
-          python -c "import bimpolars; assert 'v' + bimpolars.__version__ == '$GITHUB_REF_NAME'"
+          python -c "import bimpolars; assert bimpolars.__version__ == '$(uv version --short)'"
 
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
 
-  # PyPI trusted publishing: PyPI trusts this workflow in the environment pypi, so no token
+  # PyPI trusted publishing: PyPI trusts this workflow in the environment release-python, so
+  # no token
   publish:
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: pypi
+      name: release-python
       url: https://pypi.org/project/bimpolars/
     permissions:
       id-token: write

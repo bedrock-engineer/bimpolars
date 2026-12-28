@@ -208,11 +208,13 @@ uv run task release 0.2.0   # or patch, minor, major
 ```
 
 The task runs the lint, type and test checks, sets the version in `pyproject.toml` and
-`uv.lock`, commits `Release v0.2.0`, tags `v0.2.0` and pushes both. The tag starts
-`.github/workflows/release.yml`, which checks the tag against the version, builds the wheel
-and sdist, publishes them to PyPI through trusted publishing (no token) and makes the GitHub
-release. PyPI never takes a version twice: when a publish fails halfway, release the next
-patch.
+`uv.lock`, commits `Release py-0.2.0`, tags `py-0.2.0` and pushes both. The tag starts
+`.github/workflows/release-python.yml`, which checks the tag against the version, builds the
+wheel and sdist, publishes them to PyPI through trusted publishing (no token) and makes the
+GitHub release. The names follow polars, whose `py-` tags leave `rs-` to a Rust crate. Run the
+workflow by hand on a branch (Actions, Release Python, Run workflow) for a dry run that builds
+and checks the package without publishing. PyPI never takes a version twice: when a publish
+fails halfway, release the next patch.
 
 ## Credits
 

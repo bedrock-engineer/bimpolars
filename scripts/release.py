@@ -1,8 +1,8 @@
 """Releases bimpolars: checks, bumps the version, commits, tags and pushes.
 
 ``uv run task release 0.2.0`` (or ``patch``, ``minor``, ``major``) runs this from an
-up-to-date ``main``. The pushed tag ``v0.2.0`` starts ``.github/workflows/release.yml``, which
-builds the wheel and sdist and publishes them to PyPI. A script rather than a task chain:
+up-to-date ``main``. The pushed tag ``py-0.2.0`` starts ``.github/workflows/release-python.yml``,
+which builds the wheel and sdist and publishes them to PyPI. A script rather than a task chain:
 taskipy runs a task in cmd.exe on Windows, which takes one command per task.
 """
 
@@ -55,7 +55,8 @@ def main() -> None:
 
     current = output("uv", "version", "--short")
     version = output("uv", "version", *target, "--short", "--dry-run")
-    tag = f"v{version}"
+    # polars' tag scheme: py-<version>, which leaves rs-<version> to a Rust crate
+    tag = f"py-{version}"
     if output("git", "tag", "--list", tag):
         sys.exit(f"release stopped: the tag {tag} exists already")
 
@@ -72,7 +73,7 @@ def main() -> None:
     # both or neither, so a pushed tag never lacks its commit
     run("git", "push", "--atomic", "origin", "main", tag)
     print(
-        f"Pushed {tag}: https://github.com/bedrock-engineer/bimpolars/actions/workflows/release.yml"
+        f"Pushed {tag}: https://github.com/bedrock-engineer/bimpolars/actions/workflows/release-python.yml"
     )
 
 
