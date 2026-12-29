@@ -19,7 +19,8 @@ the `geog` column ([geobim.md](geobim.md)).
   and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
 - `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
   CRS fresh from a reader, and so does `mesh`, a `geometry.Mesh`: bimpolars' own Arrow
-  extension type `bimpolars.mesh` with the same `{"crs": ...}` metadata (#62). `geog` always
+  extension type `bedrock.mesh` with the same `{"crs": ...}` metadata (#62). Up to 0.2 it was
+  named `bimpolars.mesh`: that name stays registered, and `with_bim_crs` renames it. `geog` always
   carries OGC:CRS84h (`geometry.GEOG_CRS`). `native_geom` and `elevation` have no CRS of their
   own and are in the BIM CRS. A frame needs one of the four for its CRS.
 - One frame, one BIM CRS. `frame.bim_crs_text` is the check every public function runs on

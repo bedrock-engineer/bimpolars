@@ -10,7 +10,7 @@ type of their own and are in the BIM CRS of the others.
 
 ``mesh`` is no geopolars type: geopolars has no mesh. It is ``Mesh``, an Arrow extension type
 that bimpolars registers with polars the way geopolars registers its own, named
-``bimpolars.mesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
+``bedrock.mesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
 storage, ``MESH_DTYPE``, mirrors a glTF mesh placed by one node: a ``matrix`` from the mesh's
 own coordinates into the CRS, and glTF primitives with float32 positions.
 """
@@ -93,8 +93,13 @@ gives every vertex in the CRS. A row is one flat node: its matrix goes straight 
 so a filtered or joined frame keeps every element in place.
 """
 
-MESH_EXTENSION = "bimpolars.mesh"
-"""The Arrow extension name of ``Mesh``, as Parquet and Arrow store it."""
+MESH_EXTENSION = "bedrock.mesh"
+"""The Arrow extension name of ``Mesh``, as Parquet and Arrow store it.
+
+Not named after bimpolars, because the type fits any mesh with a CRS, not only a building's."""
+
+OLD_MESH_EXTENSION = "bimpolars.mesh"
+"""The name of the same type up to bimpolars 0.2, which files written with it still have."""
 
 
 class Mesh(pl.datatypes.BaseExtension):
@@ -104,7 +109,8 @@ class Mesh(pl.datatypes.BaseExtension):
     imported, with GeoArrow-style metadata ``{"crs": <PROJJSON>}`` like a geopolars column. The
     CRS survives every polars operation and a Parquet round trip, and ``polars.concat`` refuses
     meshes in different CRSs, as it does geopolars columns. Read the fields through the storage:
-    ``pl.col("mesh").ext.storage().struct.field("matrix")``.
+    ``pl.col("mesh").ext.storage().struct.field("matrix")``. The type stores positions as they
+    are given; it is ``read_ifc`` and ``read_speckle`` that round them to 0.01 mm.
 
     Args:
         crs (str | None): The CRS text (``bimpolars.crs.crs_text``), or None for no CRS.
@@ -125,6 +131,9 @@ def _crs_metadata(crs: str | None) -> str | None:
 
 
 pl.register_extension_type(MESH_EXTENSION, Mesh)
+# A column read under the old name is a Mesh that keeps that name, so its dtype differs from
+# geometry_dtype's and frame.with_bim_crs (read_parquet, concat) gives it the new one
+pl.register_extension_type(OLD_MESH_EXTENSION, Mesh)
 
 BIM_CRS_COLUMNS: tuple[str, ...] = (BBOX_COLUMN, FOOTPRINT_COLUMN, LIGHTBIM_COLUMN, MESH_COLUMN)
 """The geometry columns in the BIM CRS; their dtypes carry it."""

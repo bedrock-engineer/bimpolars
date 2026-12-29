@@ -49,6 +49,18 @@ and to the unit of the CRS. Positions are 32-bit numbers, as graphics cards want
 precise enough because they stay small. The large numbers, such as RD coordinates, are in the 64-bit
 matrix.
 
+## Rounding to 0.01 mm
+
+Two copies of the same door often differ by a tiny calculation error in the source file: 0.9150000001
+in one and 0.9149999998 in the other. That's why `read_ifc` and `read_speckle` round every position
+to 0.01 mm. The copies become exactly equal, so `n_unique` and `group_by` find them.
+
+A vertex moves by at most 0.005 mm along each axis. That's nothing for a building, but it can matter
+for a small, precise part. Only positions are rounded, never the matrix.
+
+The mesh type itself doesn't round. In Parquet and Arrow it's called `bedrock.mesh`, and a mesh
+that you put in the column yourself keeps its positions.
+
 ## What `to_crs` does
 
 `bim.to_crs` replaces the matrices and leaves the positions alone. How many different matrices it
