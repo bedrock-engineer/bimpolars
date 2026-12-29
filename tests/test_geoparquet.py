@@ -1,4 +1,4 @@
-"""GeoParquet: the geo metadata and what geopandas and DuckDB make of the written file."""
+"""GeoParquet: the geo metadata and what DuckDB makes of the written file."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from bimpolars.geoparquet import (
     _wkb_geometry_types,
     geo_metadata,
 )
+from tests.reading import read_geometry
 from tests.synthetic import SPATIAL, box, model
 
 
@@ -116,21 +117,18 @@ def test_geog_is_the_primary_column_in_its_own_crs(small: pl.DataFrame, tmp_path
     alone = geo_metadata(frame.drop("footprint"))
     assert alone is not None and list(alone["columns"]) == ["geog"]
 
-    # Written, read back, and read by geopandas with geog as the active geometry
+    # Written, read back, and read by DuckDB with a CRS per column
     bimdf = frame
     path = tmp_path / "geog.parquet"
     write_parquet(bimdf, path)
     assert json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY]) == geo
     assert read_parquet(path).equals(bimdf)
-    geopandas = pytest.importorskip("geopandas")
-    gdf = geopandas.read_parquet(path)
-    assert gdf.geometry.name == "geog"
-    assert gdf.crs == pyproj.CRS("OGC:CRS84h")
-    assert gdf["footprint"].crs == bim_crs(small)
-    assert gdf.geometry.dropna().has_z.all()
-    assert list(gdf.geometry.dropna().bounds.iloc[0]) == pytest.approx(
-        [5.46, 51.44, 5.46001, 51.44001]
-    )
+    geog_crs, geogs = read_geometry(path, "geog")
+    assert geog_crs == pyproj.CRS("OGC:CRS84h")
+    assert read_geometry(path, "footprint")[0] == bim_crs(small)
+    shapes = [shape for shape in geogs.values() if shape is not None]
+    assert shapely.has_z(shapes).all()
+    assert shapes[0].bounds == pytest.approx((5.46, 51.44, 5.46001, 51.44001))
 
 
 def test_geo_metadata_without_a_bbox_column(small: pl.DataFrame) -> None:
@@ -204,21 +202,19 @@ def test_wkb_is_a_byte_array_column(small: pl.DataFrame, tmp_path: Path) -> None
     assert GEO_METADATA_KEY.encode() in pq.read_metadata(path).metadata
 
 
-def test_geopandas_reads_the_crs_and_the_bbox_covering(
+def test_duckdb_reads_the_crs_and_the_bbox_covering(
     sixty5_structural_features: pl.DataFrame, tmp_path: Path
 ) -> None:
-    geopandas = pytest.importorskip("geopandas")
     path = tmp_path / "sixty5.parquet"
     write_parquet(sixty5_structural_features, path)
-    columns = ["id", "class", "footprint", "bbox"]
-    gdf = geopandas.read_parquet(path, columns=columns)
-    assert len(gdf) == 2687
-    assert gdf.geometry.name == "footprint"
-    assert gdf.crs == bim_crs(sixty5_structural_features)
-    assert gdf.crs.axis_info[0].unit_name == "millimetre"
-    assert gdf.geometry.isna().sum() == 40
-    assert gdf.geometry.dropna().has_z.all()
-    assert set(gdf.geometry.dropna().geom_type) == {"MultiPolygon"}
+    crs, footprints = read_geometry(path, "footprint")
+    assert len(footprints) == 2687
+    assert crs == bim_crs(sixty5_structural_features)
+    assert crs.axis_info[0].unit_name == "millimetre"
+    shapes = [shape for shape in footprints.values() if shape is not None]
+    assert len(shapes) == 2687 - 40
+    assert shapely.has_z(shapes).all()
+    assert {shape.geom_type for shape in shapes} == {"MultiPolygon"}
     # The bbox covering: a window of 5 m around a column of the first storey
     frame = sixty5_structural_features
     column = frame.filter(pl.col("class") == "IfcColumn").row(0, named=True)["bbox"]
@@ -228,7 +224,18 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
         column["xmax"] + 5000,
         column["ymax"] + 5000,
     )
-    in_window = geopandas.read_parquet(path, columns=columns, bbox=window)
+    geo = json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY])
+    # The fields the metadata names, as a GeoParquet reader finds them
+    xmin, ymin, xmax, ymax = (
+        ".".join(geo["columns"]["footprint"]["covering"]["bbox"][field])
+        for field in ("xmin", "ymin", "xmax", "ymax")
+    )
+    _, in_window = read_geometry(
+        path,
+        "footprint",
+        where=f"{xmin} <= {window[2]} AND {ymin} <= {window[3]} "
+        f"AND {xmax} >= {window[0]} AND {ymax} >= {window[1]}",
+    )
     bbox = pl.col("bbox").ext.storage().struct
     expected = frame.filter(
         (bbox.field("xmin") <= window[2])
@@ -236,9 +243,9 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
         & (bbox.field("xmax") >= window[0])
         & (bbox.field("ymax") >= window[1])
     )
-    assert 0 < len(in_window) < len(gdf)
-    assert set(in_window["id"]) == set(expected["id"])
-    assert in_window.geometry.intersects(shapely.box(*window)).all()
+    assert 0 < len(in_window) < len(footprints)
+    assert set(in_window) == set(expected["id"])
+    assert shapely.intersects(list(in_window.values()), shapely.box(*window)).all()
 
 
 def test_duckdb_spatial_reads_the_footprints(

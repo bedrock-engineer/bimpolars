@@ -3,14 +3,11 @@
 # dependencies = [
 #     "anywidget==0.11.0",
 #     "bimpolars[ifc]",
-#     "folium>=0.12",
-#     "geopandas==1.2.0",
+#     "folium==0.20.0",
 #     "ifcopenshell==0.9.0.post1",
 #     "kijkdoos>=0.1",
 #     "mapbox-earcut==2.1.0",
-#     "mapclassify==2.11.0",
 #     "marimo",
-#     "matplotlib==3.11.2",
 #     "numpy",
 #     "polars",
 #     "pyarrow==26.0.0",
@@ -34,7 +31,7 @@ def _():
     import math
 
     import anywidget
-    import geopandas as gpd
+    import folium
     import ifcopenshell as ifc
     import kijkdoos
     import mapbox_earcut as earcut
@@ -44,6 +41,7 @@ def _():
     import pyproj
     import shapely
     import traitlets
+    from shapely.geometry import mapping
 
     import bimpolars as bim
     from bimpolars.geometry import crs_label, geometries
@@ -53,10 +51,11 @@ def _():
         bim,
         crs_label,
         earcut,
+        folium,
         geometries,
-        gpd,
         ifc,
         kijkdoos,
+        mapping,
         math,
         mo,
         np,
@@ -239,7 +238,7 @@ def _(mo):
 
     `lightbim_kind` says what each member is, and `lightbim_qa` how its reduction was found: from the extrusion in the IFC (`native_geom`, with cuts ignored) or from the mesh, and how far the mesh lies from it. `with_geog` adds `geog`, the footprint in OGC:CRS84h.
 
-    The geometry columns are geopolars columns: `bbox` a `BoxXYZ`, `footprint` and `geog` a `MultiPolygonXYZ`, and `lightbim` a `Wkb`, since it holds lines and polygons. Each dtype names its CRS, one per column, so the CRS stays with the rows through every polars operation, and `bim.write_parquet` writes GeoParquet with it. geopandas takes the columns through Arrow (`GeoDataFrame.from_arrow`), CRS included.
+    The geometry columns are geopolars columns: `bbox` a `BoxXYZ`, `footprint` and `geog` a `MultiPolygonXYZ`, and `lightbim` a `Wkb`, since it holds lines and polygons. Each dtype names its CRS, one per column, so the CRS stays with the rows through every polars operation, and `bim.write_parquet` writes GeoParquet with it.
     """)
     return
 
@@ -322,16 +321,23 @@ def _(crs_label, pl, pyproj, sixty5):
 
 
 @app.cell
-def _(bim, gpd, pl, sixty5):
+def _(MAP_COLORS, bim, folium, geometries, outline_layer, pl, sixty5):
     # Every element's footprint as bimpolars' geog: in longitude, latitude and ellipsoidal height
-    # (OGC:CRS84h), what web maps and GeoJSON take. geopandas reads the geopolars column through
-    # Arrow, with the CRS of its dtype.
-    features_plan = gpd.GeoDataFrame.from_arrow(
-        sixty5.filter(pl.col("geog").is_not_null(), pl.col("class") != "IfcOpeningElement").select(
-            "id", "class", bim.prop("name", "text"), "geog"
-        )
+    # (OGC:CRS84h), what web maps and GeoJSON take
+    features_plan = sixty5.filter(
+        pl.col("geog").is_not_null(), pl.col("class") != "IfcOpeningElement"
+    ).select("id", "class", bim.prop("name", "text"), "geog")
+    _elements = outline_layer(
+        geometries(features_plan["geog"]),
+        features_plan.drop("geog").to_dicts(),
+        name="All elements",
+        color=MAP_COLORS[0],
+        fill_opacity=0,
     )
-    features_plan.explore()
+    _map = folium.Map()
+    _elements.add_to(_map)
+    _map.fit_bounds(_elements.get_bounds())
+    _map
     return (features_plan,)
 
 
@@ -386,25 +392,41 @@ def _(geometry_choice, kijkdoos, mo, viewer_models):
 
 
 @app.cell(hide_code=True)
-def _(features_plan, viewer):
-    # All elements in plan in gray, the selected ones on top in color and in view
-    _map = features_plan.explore(
-        color="#9a9a9a",
-        tooltip=["class", "name"],
-        style_kwds={"weight": 1, "fill": False},
+def _(
+    MAP_COLORS,
+    features_plan,
+    folium,
+    geometries,
+    outline_layer,
+    pl,
+    shapely,
+    viewer,
+):
+    # All elements in plan in gray, the selected ones on top in a color per class and in view
+    _elements = outline_layer(
+        geometries(features_plan["geog"]),
+        features_plan.select("class", "name").to_dicts(),
         name="All elements",
+        color="#9a9a9a",
+        fill_opacity=0,
     )
+    _map = folium.Map()
+    _elements.add_to(_map)
     selected_ids = viewer.selection["id"].to_list()
-    _selected = features_plan[features_plan["id"].isin(selected_ids)]
+    _selected = features_plan.filter(pl.col("id").is_in(selected_ids))
+    for _i, _of_class in enumerate(_selected.partition_by("class", maintain_order=True)):
+        outline_layer(
+            geometries(_of_class["geog"]),
+            _of_class.select("class", "name", "id").to_dicts(),
+            name=_of_class["class"][0],
+            color=MAP_COLORS[_i % len(MAP_COLORS)],
+        ).add_to(_map)
     if len(_selected):
-        _selected.explore(
-            m=_map,
-            column="class",
-            tooltip=["class", "name", "id"],
-            name="Selected",
-        )
-        _west, _south, _east, _north = _selected.total_bounds
+        _west, _south, _east, _north = shapely.total_bounds(geometries(_selected["geog"]))
         _map.fit_bounds([[_south, _west], [_north, _east]], max_zoom=21)
+    else:
+        _map.fit_bounds(_elements.get_bounds())
+    folium.LayerControl(collapsed=False).add_to(_map)
     _map
     return (selected_ids,)
 
@@ -476,6 +498,45 @@ def _(mo):
     The functions and widgets the cells above use, roughly in the order they appear.
     """)
     return
+
+
+@app.cell
+def _(folium, mapping, shapely):
+    def outline_layer(
+        outlines, properties: list[dict], name: str, color: str, fill_opacity: float = 0.4
+    ) -> folium.GeoJson:
+        """Polygons in longitude and latitude as a layer of a folium map.
+
+        Args:
+            outlines: Shapely polygons; a height is left out.
+            properties: One dict per polygon, shown when you point at it.
+            name: The layer's name in the layer control, behind a square of its color.
+            color: The color of the outlines and their fill.
+            fill_opacity: 0 for outlines only.
+
+        Returns:
+            The layer, to add to a folium.Map.
+        """
+        return folium.GeoJson(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {"type": "Feature", "properties": row, "geometry": mapping(outline)}
+                    for outline, row in zip(shapely.force_2d(outlines), properties, strict=True)
+                ],
+            },
+            name=f'<span style="color: {color}">&#9632;</span> {name}',
+            style_function=lambda _: {
+                "color": color,
+                "weight": 2 if fill_opacity else 1,
+                "fillOpacity": fill_opacity,
+            },
+            tooltip=folium.GeoJsonTooltip(list(properties[0])),
+        )
+
+    # Okabe and Ito's colors, which stay apart for color-blind readers
+    MAP_COLORS = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#000000"]
+    return MAP_COLORS, outline_layer
 
 
 @app.cell

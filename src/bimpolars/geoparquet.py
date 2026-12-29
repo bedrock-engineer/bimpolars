@@ -4,7 +4,7 @@ A Parquet file is GeoParquet (https://geoparquet.org) when its file metadata has
 key that names the geometry columns, their encoding and their CRS. ``geo_metadata`` builds
 that entry for a frame with a geometry column from ``GEOMETRY_COLUMNS``, each with the CRS
 its geopolars dtype names, as PROJJSON (the BIM CRS; ``geog`` is always OGC:CRS84h), so that
-DuckDB, geopandas and GDAL read the frame with its CRS. ``write_geoparquet`` writes the
+DuckDB and GDAL read the frame with its CRS. ``write_geoparquet`` writes the
 geometry columns as ISO WKB with that entry: ``bimpolars.write_parquet`` for a
 model, and directly for a frame that is no model, such as the ``geog`` of models in
 different BIM CRSs stacked for a web map. When the frame has its ``bbox`` column, the

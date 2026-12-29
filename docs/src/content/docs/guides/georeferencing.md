@@ -22,7 +22,6 @@ ecef = bim.to_crs(site, "EPSG:4978")  # the whole model in earth-centered coordi
 
 site = bim.with_geog(site)  # + geog: the footprints in OGC:CRS84h, next to the site's own
 bim.write_parquet(site, "sixty5_geog.parquet")  # GeoParquet with geog as the primary geometry
-geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).to_json()  # GeoJSON
 ```
 
 - `georeferenced_bim_crs(compound_crs, easting, northing, orthometric_height, rotation, *,
@@ -38,9 +37,8 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
   → compound CRS → anything.
 - `set_crs(bimdf, crs)`: declares the CRS the coordinates are in (PROJJSON, a `pyproj.CRS` or
   user input such as `"EPSG:7415"`): it relabels the geometry columns and leaves the
-  coordinates alone, like `GeoDataFrame.set_crs`. The CRS must have three axes.
-- `to_crs(bimdf, crs)`: moves the model to another CRS with one pyproj transformation, like
-  `GeoDataFrame.to_crs`: the `mesh` matrices (see [Meshes and CRSs](../meshes.md)), the geometry columns in the BIM CRS
+  coordinates alone. The CRS must have three axes.
+- `to_crs(bimdf, crs)`: moves the model to another CRS with one pyproj transformation: the `mesh` matrices (see [Meshes and CRSs](../meshes.md)), the geometry columns in the BIM CRS
   (`footprint` and `lightbim`; never `geog`) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
   the old `bbox` when the frame has no `mesh` column) and the footprints are kept inside it.
   The target must have three axes, `"EPSG:7415"` and not `"EPSG:28992"`, and a mesh can't go to
@@ -57,13 +55,10 @@ geopandas.read_parquet("sixty5_geog.parquet", columns=["id", "class", "geog"]).t
 - `with_geog(bimdf)`: adds `geog`, the `footprint` of every row in OGC:CRS84h (longitude and
   latitude in degrees, ellipsoidal height in meters on WGS 84: `bimpolars.crs.CRS84H`), as a
   `geopolars.MultiPolygonXYZ`, null exactly when `footprint` is. That is the CRS GeoJSON means by its coordinates,
-  so the column exports to GeoJSON as it is (`GeoDataFrame.to_json()`, `shapely.to_geojson`,
-  DuckDB's `ST_AsGeoJSON`), and the written GeoParquet takes it as the primary geometry (see
+  so the column exports to GeoJSON as it is (`shapely.to_geojson`, DuckDB's
+  `ST_AsGeoJSON`), and the written GeoParquet takes it as the primary geometry (see
   [GeoParquet](geoparquet.md)). The model keeps its own CRS and `footprint`, and `to_crs` never
-  moves `geog`. A model in a plain EngineeringCRS raises: `set_crs` it first. GDAL's WKT1
-  cannot say a 3D geographic CRS, so `GeoDataFrame.to_file` (pyogrio) refuses the column's
-  CRS; label the frame `OGC:CRS84` first (`gdf.set_crs("OGC:CRS84", allow_override=True)`),
-  which keeps the heights.
+  moves `geog`. A model in a plain EngineeringCRS raises: `set_crs` it first.
 - `affine_transformation(bimdf, crs)`: the 4x4 matrix `to_crs` would apply to a placement, or
   None when the transformation is not affine over the model (within `AFFINE_TOLERANCE`, 1 µm).
 - `linearized_site_to_ecef(crs)`: the 4x4 matrix from site meters to ECEF meters (EPSG:4978),

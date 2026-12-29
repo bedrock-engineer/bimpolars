@@ -20,7 +20,7 @@ from bimpolars import (
     write_parquet,
 )
 from bimpolars.frame import CRS_COLUMN, METADATA_KEY, MODEL_COLUMNS, bim_projjson, crs_text
-from bimpolars.geometry import as_wkb, crs_label, from_geometries
+from bimpolars.geometry import OLD_MESH_EXTENSION, as_wkb, crs_label, from_geometries
 from bimpolars.geoparquet import GEO_METADATA_KEY
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE
 from tests.synthetic import mesh_rows, stored
@@ -168,7 +168,7 @@ def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:
     table = pyarrow.table(small)
     assert table.num_rows == 2
     assert table.schema.field("bbox").metadata[b"ARROW:extension:name"] == b"geoarrow.box"
-    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bimpolars.mesh"
+    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bedrock.mesh"
 
 
 def layout_4_columns(frame: pl.DataFrame) -> pl.DataFrame:
@@ -251,6 +251,43 @@ def test_parquet_of_another_layout_version_is_refused(small: pl.DataFrame, tmp_p
     small.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": 6})})
     with pytest.raises(ValueError, match="layout version 6"):
         read_parquet(path)
+
+
+def test_a_mesh_under_its_old_name_still_reads(small: pl.DataFrame, tmp_path) -> None:
+    """Up to bimpolars 0.2 the extension type was named after bimpolars, not Bedrock."""
+    metadata = small.schema["mesh"].ext_metadata()
+    old_dtype = pl.Extension(OLD_MESH_EXTENSION, MESH_DTYPE, metadata)
+    old = small.with_columns(pl.col("mesh").ext.storage().ext.to(old_dtype))
+    path = tmp_path / "old_name.parquet"
+    write_parquet(old, path)
+    back = read_parquet(path)
+    assert back.schema["mesh"].ext_name() == "bedrock.mesh"
+    assert back.equals(small)
+    assert back.schema == small.schema
+    # polars leaves the old name on, which bimpolars still takes for a mesh and can stack
+    plain = pl.read_parquet(path)
+    assert plain.schema["mesh"].ext_name() == OLD_MESH_EXTENSION
+    assert bim_crs(plain) == bim_crs(small)
+    assert mesh_rows(plain["mesh"])[1] is not None
+    assert bim.concat([plain, small]).schema == small.schema
+
+
+def test_the_mesh_type_rounds_no_positions(small: pl.DataFrame, tmp_path) -> None:
+    """Rounding to 0.01 mm is the readers' choice (``mesh_frame``), not part of ``Mesh``."""
+    exact = [[0.1234567, 0.0, 0.0], [1.0000012, 0.0, 0.0], [0.0, 1.0000034, 0.0]]
+    material = {"name": None, "base_color": [0.5, 0.5, 0.5, 1.0]}
+    slab = {
+        "matrix": [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0],
+        "primitives": [{"positions": exact, "indices": [0, 1, 2], "material": material}],
+    }
+    mesh = pl.Series("mesh", [None, slab], dtype=MESH_DTYPE)
+    path = tmp_path / "exact.parquet"
+    write_parquet(set_crs(small.with_columns(mesh), "EPSG:4978"), path)
+    moved = bim.to_crs(read_parquet(path), "EPSG:4936")
+    primitives = moved["mesh"].ext.storage().struct.field("primitives")
+    assert primitives[1].struct.field("positions").to_list() == [
+        pl.Series([exact], dtype=pl.List(pl.Array(pl.Float32, 3))).to_list()[0]
+    ]
 
 
 def test_write_parquet_keeps_the_callers_metadata(small: pl.DataFrame, tmp_path) -> None:

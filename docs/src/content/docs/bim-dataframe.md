@@ -73,12 +73,6 @@ the storeys, and of everything else that is a parent.
 The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS, in the model's own
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
-:::note[Coming from GeoPandas]
-A GeoDataFrame has one active geometry column. A BIM DataFrame has several at once, all of the same
-element. There's also no class to construct: `bim.bim_crs(bimdf)` takes the place of `gdf.crs`, and
-`bim.to_crs(bimdf, crs)` that of `gdf.to_crs(crs)`.
-:::
-
 ## What isn't in the code yet
 
 The bimpolars functions check that the geometry has one BIM CRS, but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
@@ -122,7 +116,7 @@ with `bim.to_crs`, or stack only their `geog`.
 
 :::caution[Write with `bim.write_parquet`]
 Polars' own `bimdf.write_parquet` keeps the CRS too, and `bim.read_parquet` reads that file. But it
-writes no GeoParquet metadata, so QGIS, GeoPandas and DuckDB don't find the geometry.
+writes no GeoParquet metadata, so QGIS and DuckDB don't find the geometry.
 `bim.write_parquet(bimdf, path)` does write it, see [GeoParquet](guides/geoparquet.md).
 :::
 

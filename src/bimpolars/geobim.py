@@ -245,7 +245,7 @@ def georeferenced_bim_crs(
 
 
 def set_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
-    """Declares the CRS a model's coordinates are in, like ``GeoDataFrame.set_crs``.
+    """Declares the CRS a model's coordinates are in.
 
     The geometry columns in the BIM CRS (``bbox``, ``footprint``, ``lightbim`` and ``mesh``)
     get ``crs`` as the label of their dtype, in place of the one they had, and keep their
@@ -285,7 +285,7 @@ def set_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
 
 
 def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
-    """Moves a model to another CRS, like ``GeoDataFrame.to_crs``.
+    """Moves a model to another CRS.
 
     One pyproj transformation from the BIM CRS to ``crs`` moves every coordinate of the
     geometry columns together, and ``crs`` becomes the CRS of their dtypes: the ``mesh``, the

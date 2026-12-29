@@ -44,6 +44,7 @@ from bimpolars.geometry import GEOG_CRS, as_wkb, crs_label, geometries
 from bimpolars.geoparquet import GEO_METADATA_KEY, geo_metadata, write_geoparquet
 from bimpolars.lightbim import QA_DTYPE
 from bimpolars.mesh import mesh_arrays
+from tests.reading import read_geometry
 from tests.synthetic import SPATIAL, box, model, sweep, translation
 
 
@@ -833,16 +834,14 @@ def test_geog_is_the_primary_geoparquet_column_of_sixty5(
     assert json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY]) == geo
     assert read_parquet(path).equals(sixty5_geog)
 
-    geopandas = pytest.importorskip("geopandas")
-    gdf = geopandas.read_parquet(path, columns=["id", "class", "geog"])
-    assert gdf.geometry.name == "geog"
-    assert gdf.crs == pyproj.CRS("OGC:CRS84h")
-    assert gdf.geometry.isna().sum() == 40
+    crs, shapes = read_geometry(path, "geog")
+    assert crs == pyproj.CRS("OGC:CRS84h")
+    assert sum(shape is None for shape in shapes.values()) == 40
     # GeoJSON as it is: longitude, latitude and a height in metres per coordinate
-    columns = gdf[gdf["class"] == "IfcColumn"].head(1)
-    feature = json.loads(columns.to_json())["features"][0]
-    assert feature["geometry"]["type"] == "MultiPolygon"
-    lon, lat, z = feature["geometry"]["coordinates"][0][0][0]
+    column = frame.filter(pl.col("class") == "IfcColumn").row(0, named=True)["id"]
+    geometry = json.loads(shapely.to_geojson(shapes[column]))
+    assert geometry["type"] == "MultiPolygon"
+    lon, lat, z = geometry["coordinates"][0][0][0]
     assert abs(lon - SIXTY5_LON_LAT[0]) < 0.002 and abs(lat - SIXTY5_LON_LAT[1]) < 0.002
     assert -12 < z < 130  # NAP -12..76 m, plus the geoid with the grids
 

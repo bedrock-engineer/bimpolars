@@ -2,13 +2,11 @@
 # requires-python = ">=3.12"
 # dependencies = [
 #     "bimpolars",
+#     "duckdb>=2.0",
 #     "folium==0.20.0",
-#     "geopandas==1.2.0",
 #     "geopolars",
 #     "kijkdoos>=0.1",
-#     "mapclassify==2.11.0",
 #     "marimo",
-#     "matplotlib==3.11.2",
 #     "polars",
 #     "pyarrow",
 #     "pyproj==3.8.0",
@@ -30,7 +28,8 @@ def _():
     import tempfile
     from pathlib import Path
 
-    import geopandas as gpd
+    import duckdb
+    import folium
     import geopolars as geo
     import kijkdoos
     import marimo as mo
@@ -39,6 +38,7 @@ def _():
     import shapely
     import shapely.affinity
     from pyproj import CRS, Transformer
+    from shapely.geometry import mapping
 
     import bimpolars as bim
     from bimpolars.geometry import geometries
@@ -50,10 +50,12 @@ def _():
         Path,
         Transformer,
         bim,
+        duckdb,
+        folium,
         geo,
         geometries,
-        gpd,
         kijkdoos,
+        mapping,
         mo,
         pl,
         pyproj,
@@ -186,18 +188,15 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(bundles, gpd, ground_slab_footprint, mo, speckle_bims):
+def _(bundles, ground_slab_footprint, mo, speckle_bims):
     # The ground floor slab of each model, at the geolocation of its survey point
-    slab_footprints = gpd.GeoDataFrame(
-        [
-            ground_slab_footprint(_name, bundles[_name], _bim)
-            for _name, _bim in speckle_bims.items()
-        ],
-        crs="EPSG:4326",
-    )
+    slab_footprints = {
+        _name: ground_slab_footprint(_name, bundles[_name], _bim)
+        for _name, _bim in speckle_bims.items()
+    }
     slab_model = mo.ui.radio(
-        options=["All models", *slab_footprints["model_name"]],
-        value=slab_footprints["model_name"].iloc[0],
+        options=["All models", *slab_footprints],
+        value=next(iter(slab_footprints)),
         inline=True,
     )
     slab_model
@@ -205,20 +204,37 @@ def _(bundles, gpd, ground_slab_footprint, mo, speckle_bims):
 
 
 @app.cell(hide_code=True)
-def _(gpd, slab_footprints, slab_model):
+def _(MAP_COLORS, folium, outline_layer, shapely, slab_footprints, slab_model):
     # The picked model's slab footprint, with a dot at its geolocation
-    _slabs = (
-        slab_footprints
-        if slab_model.value == "All models"
-        else slab_footprints[slab_footprints["model_name"] == slab_model.value]
+    _colors = dict(zip(slab_footprints, MAP_COLORS, strict=False))
+    _slabs = {
+        _name: _slab
+        for _name, _slab in slab_footprints.items()
+        if slab_model.value in ("All models", _name)
+    }
+    _map = folium.Map()
+    for _name, _slab in _slabs.items():
+        outline_layer(
+            [_slab["geometry"]],
+            [{_key: _value for _key, _value in _slab.items() if _key != "geometry"}],
+            name=_name,
+            color=_colors[_name],
+        ).add_to(_map)
+    for _name, _slab in _slabs.items():
+        folium.CircleMarker(
+            [_slab["latitude"], _slab["longitude"]],
+            radius=4,
+            color="black",
+            fill=True,
+            fill_opacity=1,
+            tooltip=f"Geolocation of {_name}",
+        ).add_to(_map)
+    _west, _south, _east, _north = shapely.total_bounds(
+        [_slab["geometry"] for _slab in _slabs.values()]
     )
-    _geolocations = gpd.GeoDataFrame(
-        _slabs[["model_name", "latitude", "longitude"]],
-        geometry=gpd.points_from_xy(_slabs["longitude"], _slabs["latitude"]),
-        crs="EPSG:4326",
-    )
-    _map = _slabs.explore(column="model_name", style_kwds={"fillOpacity": 0.6})
-    _geolocations.explore(m=_map, color="black", marker_kwds={"radius": 4})
+    _map.fit_bounds([[_south, _west], [_north, _east]])
+    folium.LayerControl(collapsed=False).add_to(_map)
+    _map
     return
 
 
@@ -306,15 +322,16 @@ def _(AMS_NOORD_GEOREF_PARAMS, mo):
 
 @app.cell(hide_code=True)
 def _(
-    CRS,
+    MAP_COLORS,
     Transformer,
     ams_noord_georef,
     ams_noord_place,
     bim,
     bundles,
-    gpd,
+    folium,
     ground_slab,
     mo,
+    outline_layer,
     shapely,
     speckle_bims,
     survey_point,
@@ -323,6 +340,7 @@ def _(
     _georef = ams_noord_georef.value
     _bim_crs = bim.georeferenced_bim_crs(**_georef, unit="millimetre", name="Amsterdam Noord")
     _to_compound = Transformer.from_crs(_bim_crs, _georef["compound_crs"], always_xy=True)
+    _to_lonlat = Transformer.from_crs(_georef["compound_crs"], "OGC:CRS84h", always_xy=True)
     _slab = ground_slab(speckle_bims["rvt-advanced-sample-str"])
     # From the structure model's survey point to the architecture model's, where the georeferenced BIM CRS starts
     _shift = [
@@ -334,10 +352,10 @@ def _(
         )
     ]
     _outline = shapely.affinity.translate(shapely.force_3d(_slab["footprint"]), *_shift)
-    _outline = shapely.force_2d(
-        shapely.transform(_outline, _to_compound.transform, include_z=True, interleaved=False)
-    )
-    _map = gpd.GeoDataFrame(
+    for _step in (_to_compound, _to_lonlat):
+        _outline = shapely.transform(_outline, _step.transform, include_z=True, interleaved=False)
+    _layer = outline_layer(
+        [_outline],
         [
             {
                 "slab": _slab["name"],
@@ -345,9 +363,12 @@ def _(
                 "area_m2": round(_slab["area_m2"]),
             }
         ],
-        geometry=[_outline],
-        crs=CRS(_georef["compound_crs"]).sub_crs_list[0],
-    ).explore(style_kwds={"fillOpacity": 0.5})
+        name="Ground floor slab",
+        color=MAP_COLORS[0],
+    )
+    _map = folium.Map()
+    _layer.add_to(_map)
+    _map.fit_bounds(_layer.get_bounds())
     mo.vstack([_map, ams_noord_georef, ams_noord_place])
     return
 
@@ -585,8 +606,8 @@ def _(mo):
 
     `bim.write_parquet` writes a model as GeoParquet: the geometry columns go to disk as WKB,
     and the `geo` metadata names their CRS, here the Amsterdam Noord georeferenced BIM CRS.
-    `bim.read_parquet` gives the model back, with the CRS in the dtypes again, and geopandas
-    and DuckDB read the same file. bedrock-experiments pushes these files to the bimpolars
+    `bim.read_parquet` gives the model back, with the CRS in the dtypes again, and DuckDB
+    reads the same file. bedrock-experiments pushes these files to the bimpolars
     bucket; here they go to a temporary folder.
     """)
     return
@@ -610,16 +631,18 @@ def _(Path, ams_noord_arch_str, ams_noord_models, bim, pl, tempfile):
 
 
 @app.cell
-def _(ams_noord_arch_str, bim, geo, geoparquet_folder, gpd, pl):
-    # Arch+str back from its GeoParquet, as a BIM DataFrame and in geopandas. geopolars measures the
+def _(ams_noord_arch_str, bim, duckdb, geo, geoparquet_folder, pl, pyproj):
+    # Arch+str back from its GeoParquet, as a BIM DataFrame and in DuckDB. geopolars measures the
     # footprints in the plane of the BIM CRS (its default measures on the ellipsoid).
     _path = geoparquet_folder / "rvt-advanced-sample-combined-arch-str.parquet"
     _back = bim.read_parquet(_path)
-    _footprints = gpd.read_parquet(_path, columns=["id", "class", "footprint"])
+    (_duckdb_crs,) = duckdb.execute(
+        "SELECT any_value(ST_CRS(footprint)) FROM read_parquet(?)", [str(_path)]
+    ).fetchone()
     _to_m = bim.bim_crs(_back).axis_info[0].unit_conversion_factor
     {
         "read_parquet equals what was written": _back.equals(ams_noord_arch_str),
-        "geopandas CRS": _footprints.crs.name,
+        "DuckDB CRS": pyproj.CRS(_duckdb_crs).name,
         "footprint area per class [m2]": _back.group_by("class")
         .agg(area_m2=geo.area("footprint", distance_method="planar").sum() * _to_m**2)
         .sort("area_m2", descending=True)
@@ -636,6 +659,45 @@ def _(mo):
     ## Implementation
     """)
     return
+
+
+@app.cell
+def _(folium, mapping, shapely):
+    def outline_layer(
+        outlines, properties: list[dict], name: str, color: str, fill_opacity: float = 0.4
+    ) -> folium.GeoJson:
+        """Polygons in longitude and latitude as a layer of a folium map.
+
+        Args:
+            outlines: Shapely polygons; a height is left out.
+            properties: One dict per polygon, shown when you point at it.
+            name: The layer's name in the layer control, behind a square of its color.
+            color: The color of the outlines and their fill.
+            fill_opacity: 0 for outlines only.
+
+        Returns:
+            The layer, to add to a folium.Map.
+        """
+        return folium.GeoJson(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {"type": "Feature", "properties": row, "geometry": mapping(outline)}
+                    for outline, row in zip(shapely.force_2d(outlines), properties, strict=True)
+                ],
+            },
+            name=f'<span style="color: {color}">&#9632;</span> {name}',
+            style_function=lambda _: {
+                "color": color,
+                "weight": 2 if fill_opacity else 1,
+                "fillOpacity": fill_opacity,
+            },
+            tooltip=folium.GeoJsonTooltip(list(properties[0])),
+        )
+
+    # Okabe and Ito's colors, which stay apart for color-blind readers
+    MAP_COLORS = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#000000"]
+    return MAP_COLORS, outline_layer
 
 
 @app.cell

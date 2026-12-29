@@ -33,7 +33,7 @@ Simple-feature columns are geopolars columns with the CRS in their dtype
 ([frame.md](frame.md)): `footprint` and `geog` `MultiPolygonXYZ`, `lightbim` a `Wkb`.
 Code that works with shapely reads them through `geometry.wkb_values` / `geometry.geometries`
 and builds them with `geometry.from_geometries`. On disk all three are ISO WKB with Z, so that
-GeoParquet readers (DuckDB spatial, geopandas, GDAL) take them as they are: DuckDB 2.0 reads a
+GeoParquet readers (DuckDB, GDAL) take them as they are: DuckDB 2.0 reads a
 native GeoArrow encoding as a plain struct. bimpolars writes the `geo` entry itself; polars'
 own GeoParquet writer is experimental (`POLARS_GEOPARQUET_WRITE`) and only takes a covering
 named `<geometry>_bbox`. Meshes stay nested columns.

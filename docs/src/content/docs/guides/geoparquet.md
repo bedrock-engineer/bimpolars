@@ -1,6 +1,6 @@
 ---
 title: GeoParquet
-description: What bimpolars writes to GeoParquet, and how GeoPandas and DuckDB read it.
+description: What bimpolars writes to GeoParquet, and how DuckDB reads it.
 ---
 
 `bim.write_parquet` on a frame with a `geog`, `footprint` or `lightbim` column writes
@@ -14,23 +14,22 @@ latitude, else `footprint`. When the frame has its `bbox` column, the entry also
 column as the *covering* of the footprints: a pointer that tells a reader that each row's
 footprint lies within `bbox.xmin..xmax` and `bbox.ymin..ymax`, so that a spatial filter can
 skip row groups. A GeoParquet covering has those four slots and no z; the `bbox` column itself
-keeps all six fields. The entry's own bounding box, one for the whole file,
-is x and y only too. `geog` is in degrees, which `bbox` does not cover, so its entry gets the bounds of its own coordinates and
-no covering (`geopandas.read_parquet(..., bbox=...)` filters on the primary column's covering
-and refuses a file whose primary column has none). Readers that understand GeoParquet then
+keeps all six fields. The entry's own bounding box, one for the whole file, is x and y only
+too. `geog` is in
+degrees, which `bbox` does not cover, so its entry gets the bounds of its own coordinates and
+no covering. Readers that understand GeoParquet then
 find the footprints with their CRS, and can skip row groups with the bbox:
-
-```python
-geopandas.read_parquet("sixty5.parquet", columns=["id", "footprint"], bbox=(0, 0, 10_000, 10_000))
-
-# The geog of models in different BIM CRSs, which do not stack as models, for one web map
-web = pl.concat([bimdf.select("id", "class", "geog") for bimdf in placed_models])
-bim.geoparquet.write_geoparquet("web.parquet", web)
-```
 
 ```sql
 LOAD spatial;  -- DuckDB
 SELECT id, ST_Area(footprint) FROM read_parquet('sixty5.parquet') WHERE bbox.xmax < 10000;
+```
+
+Models in different BIM CRSs don't stack, but their `geog` does, for one web map:
+
+```python
+web = pl.concat([bimdf.select("id", "class", "geog") for bimdf in placed_models])
+bim.geoparquet.write_geoparquet("web.parquet", web)
 ```
 
 Polars' own `bimdf.write_parquet` writes none of this metadata, so these tools don't find the
