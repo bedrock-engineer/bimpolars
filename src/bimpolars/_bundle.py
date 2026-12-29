@@ -10,8 +10,9 @@ it from a bundle on disk or in the bimpolars bucket, and restores two things ``t
 loses: an element that is placed as an instance keeps the geometry it carries
 itself, and the geometry of an instance definition keeps its materials.
 
-This module needs specklepy: install the ``[speckle]`` extra. The core of bimpolars does not
-import it; ``bimpolars.read_speckle`` reads the objects this module gives as plain JSON.
+This module needs specklepy: install the ``[speckle]`` extra. ``bimpolars.speckle`` hands out
+``bundle_objects`` and ``bundle_model`` and imports this module when one of them is first looked
+up, so the core of bimpolars works without specklepy.
 """
 
 from __future__ import annotations
@@ -32,17 +33,18 @@ try:
     from specklepy.transports.memory import MemoryTransport
 except ImportError as error:
     raise ImportError(
-        "bimpolars.bundle needs specklepy: install the extra bimpolars[speckle]"
+        "Speckle bundles need specklepy: install the extra bimpolars[speckle]"
     ) from error
 
 try:
     # specklepy's builders of an element's own geometry as a DataObject, and of the
-    # material nodes to RenderMaterialProxies; private, which is why the extra pins specklepy
+    # material nodes to RenderMaterialProxies; private, which is why the extra allows only
+    # specklepy 2026.9
     from specklepy.bundle.base_projection import _geometry_object, _materials
 except ImportError as error:
     raise ImportError(
-        "bimpolars.bundle needs specklepy 2026.9.1, whose Model.to_base() it extends: "
-        f"install the extra bimpolars[speckle] ({error})"
+        "Speckle bundles need specklepy 2026.9 (2026.9.1 or later), whose Model.to_base() "
+        f"bimpolars extends: install the extra bimpolars[speckle] ({error})"
     ) from error
 
 from bimpolars.speckle import SpeckleObject, bundle_folder

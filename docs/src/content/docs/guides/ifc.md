@@ -7,7 +7,7 @@ description: Read a real building into a DataFrame, count its columns per storey
 element. It needs ifcopenshell, which comes with the extra `[ifc]`:
 
 ```sh
-uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
+uv add "bimpolars[ifc]"
 ```
 
 ## Load your own file

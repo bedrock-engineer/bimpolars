@@ -115,7 +115,7 @@ ConcatMethod = Literal["vertical", "vertical_relaxed", "diagonal", "diagonal_rel
 
 
 def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
-    """The BIM CRS of a DataFrame, like ``GeoDataFrame.crs``.
+    """The BIM CRS of a DataFrame.
 
     A BIM DataFrame is a polars DataFrame of building elements, one per row, whose geometry
     columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``polars.geo.BoxXYZ``),

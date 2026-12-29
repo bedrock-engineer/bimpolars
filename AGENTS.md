@@ -16,14 +16,16 @@ A `uv` project (hatchling, `src/bimpolars/` layout, `py.typed`, Python >= 3.12).
 every commit:
 
 ```sh
-uv run pytest
-uv run mypy src
-uv run ruff check
-uv run ruff format --check
+uv run task test
+uv run task typecheck
+uv run task lint
+uv run task format --check
 ```
 
-Tests that read a model of hundreds of MB are marked `slow` and run only with
-`uv run pytest -m slow`.
+Tasks are taskipy's (`uv run task -l`), one command each, since they run in cmd.exe on
+Windows. Tests that read a model of hundreds of MB are marked `slow` and run only with
+`uv run task test -m slow`. `uv run task release` publishes to PyPI: see the README's
+Release section.
 
 ## Rules
 
@@ -35,8 +37,9 @@ Tests that read a model of hundreds of MB are marked `slow` and run only with
 - The core imports neither ifcopenshell nor specklepy. Each lives in one module behind an
   extra: ifcopenshell in `bimpolars.ifc` (`[ifc]`), which `bimpolars.__getattr__` imports when
   `read_ifc` is first looked up, so the other modules leave it out of their imports; specklepy
-  in `bimpolars.bundle` (`[speckle]`), while `bimpolars.speckle` reads v3 objects as plain
-  JSON. Two tests import the core in a subprocess with `sys.modules[...] = None` to keep it
+  in `bimpolars._bundle` (`[speckle]`), which `bimpolars.speckle.__getattr__` imports when
+  `bundle_objects` or `bundle_model` is first looked up; the rest of `bimpolars.speckle` reads
+  v3 objects as plain JSON. Two tests import the core in a subprocess with `sys.modules[...] = None` to keep it
   that way: `tests/test_ifc_synthetic.py::test_the_core_imports_without_ifcopenshell` and
   `tests/test_speckle.py::test_the_core_imports_without_specklepy`.
 - `polars[geo]`, pyproj and shapely are core dependencies (#31, #51). The `geo` extra installs

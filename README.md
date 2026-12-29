@@ -15,17 +15,12 @@ That has two advantages:
    aggregate a model with [Polars](https://github.com/pola-rs/polars), store it as Parquet, and
    query it with DuckDB.
 2. **BIM data as geodata bridges the gap between the BIM and geospatial worlds.** Place a model on
-   earth, and its elements line up with maps, terrain and soil data, in GeoPandas and any other
+   earth, and its elements line up with maps, terrain and soil data, in QGIS, DuckDB and any other
    tool that reads GeoParquet.
 
 > [!NOTE]
 > bimpolars is a concept in the prototype stage. Columns and functions still change without
 > notice.
-
-The [demo](https://bedrock-engineer.github.io/kijkdoos/) shows the structural model of Sixty5, a
-building in Eindhoven, in 3D among its neighbors. Click an element to see its footprint on the map.
-The viewer is [kijkdoos](https://github.com/bedrock-engineer/kijkdoos), and the neighbors come from
-PDOK's 3D BAG.
 
 ## The BIM DataFrame
 
@@ -125,28 +120,67 @@ shape: (2, 2)
 └──────────────┴───────┘
 ```
 
-Those numbers can go next to a cone penetration test. The footprints can go on a map:
+Those numbers can go next to a cone penetration test. The footprints go to any tool that reads
+GeoParquet, such as DuckDB:
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
 bim.write_parquet(bim.simple_features(elements), "sixty5.parquet")
 
-import geopandas
+import duckdb  # uv add duckdb
 
-geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footprint"])
-geodf.crs.name  # 'Amersfoort / RD New + NAP height'
+duckdb.sql("INSTALL spatial; LOAD spatial")
+print(
+    duckdb.sql("""
+        SELECT class, count(*) AS elements, round(sum(ST_Area(footprint)), 1) AS m2
+        FROM 'sixty5.parquet'
+        WHERE footprint IS NOT NULL
+        GROUP BY class ORDER BY m2 DESC LIMIT 3
+    """)
+)
 ```
+
+```text
+┌─────────────────────┬──────────┬─────────┐
+│        class        │ elements │   m2    │
+│       varchar       │  int64   │ double  │
+├─────────────────────┼──────────┼─────────┤
+│ IfcSlab             │       70 │ 12509.5 │
+│ IfcWallStandardCase │      296 │   508.4 │
+│ IfcFooting          │      106 │   366.9 │
+└─────────────────────┴──────────┴─────────┘
+```
+
+## BIM data in geospatial context
+
+[![The structure of Sixty5 in Eindhoven in 3D among its neighbors, beside a map with the footprint of the selected floor](https://raw.githubusercontent.com/bedrock-engineer/kijkdoos/main/docs/images/sixty5.webp)](https://bedrock-engineer.github.io/kijkdoos/)
+
+[Try this demo in your browser](https://bedrock-engineer.github.io/kijkdoos/): click an element to see its
+footprint on the map.
+
+In a notebook, [kijkdoos](https://github.com/bedrock-engineer/kijkdoos) shows a model in 3D on a map with
+terrain. The CRS in the `mesh` column tells it where the model stands. In the Netherlands, you also get
+the buildings around it, from PDOK's 3D BAG:
+
+```python
+import kijkdoos  # uv add kijkdoos
+
+kijkdoos.Viewer(elements, color_by="class")
+```
+
+In the [Sixty5 notebook](examples/sixty5_geobim.py), a map with the footprints follows what you click in 3D.
 
 ## Install
 
-bimpolars isn't on PyPI yet. Install it from GitHub, for Python 3.12 or newer:
+Install it from PyPI, for Python 3.12 or newer:
 
 ```sh
-uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"
+uv add "bimpolars[ifc]"  # or: pip install "bimpolars[ifc]"
 ```
 
 The extra `[ifc]` adds ifcopenshell, which `read_ifc` needs. The extra `[speckle]` adds specklepy,
-which is only needed to build objects from a Speckle bundle.
+which is only needed to build objects from a Speckle bundle. For the latest `main`, install from
+GitHub: `uv add "bimpolars[ifc] @ git+https://github.com/bedrock-engineer/bimpolars"`.
 
 ## Examples
 
@@ -196,11 +230,31 @@ heavy work on columns already runs in their Rust. A Rust core for bimpolars make
 
 ```sh
 uv sync
-uv run pytest            # BIMPOLARS_DATA_DIR=/path/to/mirror to use local test data
-uv run pytest -m slow    # only the slow tests, such as the 343 MB architectural model
-uv run mypy src
-uv run ruff check && uv run ruff format --check
+uv run task -l              # the tasks
+uv run task test            # BIMPOLARS_DATA_DIR=/path/to/mirror to use local test data
+uv run task test -m slow    # only the slow tests, such as the 343 MB architectural model
+uv run task typecheck
+uv run task lint
+uv run task format
+uv run task build           # type-checks, then builds the wheel and sdist into dist/
 ```
+
+### Release
+
+From an up-to-date `main`, run the slow tests, then:
+
+```sh
+uv run task release 0.2.0   # or patch, minor, major
+```
+
+The task runs the lint, type and test checks, sets the version in `pyproject.toml` and
+`uv.lock`, commits `Release py-0.2.0`, tags `py-0.2.0` and pushes both. The tag starts
+`.github/workflows/release-python.yml`, which checks the tag against the version, builds the
+wheel and sdist, publishes them to PyPI through trusted publishing (no token) and makes the
+GitHub release. The names follow polars, whose `py-` tags leave `rs-` to a Rust crate. Run the
+workflow by hand on a branch (Actions, Release Python, Run workflow) for a dry run that builds
+and checks the package without publishing. PyPI never takes a version twice: when a publish
+fails halfway, release the next patch.
 
 ## Credits
 

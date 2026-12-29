@@ -44,7 +44,7 @@ bimdf.group_by("class").len().sort("len", descending=True)
 ## BIM data as geodata
 
 BIM data as geodata bridges the gap between the BIM and geospatial worlds. Place a model on earth,
-and its elements line up with maps, terrain and soil data, in GeoPandas and any other tool that
+and its elements line up with maps, terrain and soil data, in QGIS, DuckDB and any other tool that
 reads GeoParquet.
 
 ```python
@@ -52,8 +52,7 @@ rd = bim.to_crs(bimdf, "EPSG:7415")  # the Dutch map grid, with heights in NAP
 ```
 
 :::caution[bimpolars is a prototype]
-It's a concept we're trying out in the open. Columns and functions still change without notice, and
-it isn't on PyPI yet.
+It's a concept we're trying out in the open. Columns and functions still change without notice.
 :::
 
 ## Why isn't it in Rust?

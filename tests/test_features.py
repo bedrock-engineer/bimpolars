@@ -294,6 +294,8 @@ def test_sixty5_architectural_footprints() -> None:
     bimdf = simple_features(bimdf.drop("properties"))
     measures = check_footprints(bimdf)
     assert len(measures) == 16_760
-    assert (measures["parts"] > 1).sum() == 1063
+    # 1063 before the reader rounded positions to 0.01 mm (#64): that closes the hairline gaps
+    # (under 1 um) between the touching parts of 208 window frames and 6 other elements
+    assert (measures["parts"] > 1).sum() == 861
     assert measures["empty"].sum() == 3
     assert measures.filter(~pl.col("empty"))["area"].min() > 0

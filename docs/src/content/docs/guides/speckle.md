@@ -8,7 +8,7 @@ version's v3 objects: the JSON graph of a root collection, `DataObject`s with th
 `displayValue` meshes, and instances (`InstanceProxy`, `InstanceDefinitionProxy`). The objects
 come from a local copy of a Speckle download (`version_objects`), or from the version's
 *bundle*, the Parquet tables Speckle 4 publishes instead, built into objects with specklepy by
-`bimpolars.bundle.bundle_objects` (the `[speckle]` extra).
+`bimpolars.speckle.bundle_objects` (the `[speckle]` extra).
 
 ```python
 import polars as pl
@@ -28,7 +28,7 @@ bimdf.filter(pl.col("class") == "Walls").select(
     .struct.field("Volume"),
 )
 
-from bimpolars.bundle import bundle_objects  # the [speckle] extra
+from bimpolars.speckle import bundle_objects  # the [speckle] extra
 
 bundle = f"{data.DATA_URL}{arch.bundle}"  # the bundle's folder, or its URL in the bucket
 same = bim.read_speckle(bundle_objects(bundle), bundle)
