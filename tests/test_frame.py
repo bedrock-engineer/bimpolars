@@ -44,8 +44,12 @@ def small() -> pl.DataFrame:
             pl.Series("id", ["storey", "slab"]),
             pl.Series("parent_id", [None, "storey"]),
             pl.Series("class", ["IfcBuildingStorey", "IfcSlab"], dtype=pl.Categorical),
-            properties_series([{"name": "Level 0"}, {"Pset_SlabCommon": {"LoadBearing": True}}]),
-            pl.Series("elevation", [0.0, None]),
+            properties_series(
+                [
+                    {"name": "Level 0", "elevation": 0.0},
+                    {"Pset_SlabCommon": {"LoadBearing": True}},
+                ]
+            ),
             pl.Series("native_geom", [None, None], dtype=pl.Null),
             geometry["mesh"],
             geometry["bbox"],
@@ -168,11 +172,13 @@ def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:
 
 
 def layout_4_columns(frame: pl.DataFrame) -> pl.DataFrame:
-    """The small frame with the columns bimpolars wrote up to layout 4: ``name`` a column,
-    ``properties`` a Struct per property set and ``container`` for the storey."""
+    """The small frame with the columns bimpolars wrote up to layout 4: ``name`` and ``elevation``
+    columns, ``properties`` a Struct per property set and ``container`` for the storey."""
     pset = pl.Struct({"Pset_SlabCommon": pl.Struct({"LoadBearing": pl.Boolean})})
     return frame.with_columns(
         pl.Series("name", ["Level 0", None]),
+        pl.Series("elevation", [0.0, None]),
+        pl.Series("footprint_ref", [None, "storey"]),
         pl.Series("properties", [None, {"Pset_SlabCommon": {"LoadBearing": True}}], dtype=pset),
     ).rename({"parent_id": "container"})
 

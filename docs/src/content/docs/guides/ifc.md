@@ -20,8 +20,7 @@ import bimpolars as bim
 bimdf = bim.read_ifc("your-model.ifc")
 ```
 
-You get the columns `id`, `parent_id`, `class`, `properties`, `elevation`, `native_geom`, `mesh` and
-`bbox`. The geometry stays in the coordinates and the length unit of the file.
+You get the columns `id`, `parent_id`, `class`, `properties`, `native_geom`, `mesh` and `bbox`. The geometry stays in the coordinates and the length unit of the file.
 
 :::caution[It doesn't read where the model is]
 IFC can say where a model is on earth, in an `IfcMapConversion`. `read_ifc` ignores that for now, so
@@ -73,7 +72,7 @@ gives the `id` of the storey each element is on, so a join gives every column it
 
 ```python
 storeys = bimdf.filter(pl.col("class") == "IfcBuildingStorey").select(
-    level_id="id", storey=bim.prop("name", "text"), level="elevation"
+    level_id="id", storey=bim.prop("name", "text"), level=bim.prop("elevation", "number")
 )
 (
     bimdf.with_columns(bim.level_ids(bimdf))

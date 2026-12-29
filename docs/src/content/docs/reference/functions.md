@@ -23,10 +23,10 @@ tessellated by ifcopenshell in the model's own coordinates and length unit. The 
 - `properties` (`PROPERTIES_DTYPE`): the element's `name`, and its property and quantity sets
   (the type's included), as a Map with keys such as `Pset_WallCommon.LoadBearing`. Read it with
   [`prop`](#prop) and [`unnest_properties`](#unnest_properties). The set `attributes` holds the entity's `PredefinedType` (its type's, or `ObjectType` when it is
-  USERDEFINED), which tells a base slab from a floor.
+  USERDEFINED), which tells a base slab from a floor. A storey has its level, in model coordinates, in `elevation`.
 - `parent_id`: the `id` of the row this one is directly part of: the storey for most elements,
   the stair for a flight, the wall for an opening and the window in it, the building for a storey,
-  the element for its ports. Null for the site and for elements that are in nothing; `elevation`: the storey's level in model coordinates.
+  the element for its ports. Null for the site and for elements that are in nothing.
 - `native_geom` (`NATIVE_GEOM_DTYPE`): the extruded solids (`IfcExtrudedAreaSolid`) of the
   body, mapped items resolved and both operands of a union kept, as a list of sweeps:
   `placement` (a row-major 4x4 matrix from the sweep's coordinates to the BIM CRS),
@@ -122,7 +122,7 @@ read_parquet(source)
 
 Reads a file that `write_parquet` or Polars wrote, CRS included. The
 `bimpolars` key of the Parquet file metadata holds the layout version, 5, and repeats the CRS of the
-`mesh` column for readers that skip Arrow extension types. Files of version 4 (`name` and `container` columns, `properties` as a
+`mesh` column for readers that skip Arrow extension types. Files of version 4 (`name`, `elevation` and `container` columns, `properties` as a
 Struct), 3 (the mesh as vertices,
 faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
 
@@ -163,7 +163,7 @@ of thousands of different properties.
 level_ids(bimdf)
 ```
 
-The `id` of the level each row is on, as a Series `level_id`: the nearest row with an `elevation`, looking from
+The `id` of the level each row is on, as a Series `level_id`: the nearest row with the property `elevation`, looking from
 the row itself up through `parent_id`. Null for a row that is on no level. Raises when a `parent_id` isn't in the
 frame.
 
@@ -176,21 +176,18 @@ simple_features(bimdf, *, lightbim=False, kind=None)
 ```
 
 Adds the plan footprint of every row
-with a mesh, in two columns, and with `lightbim=True` the three columns of
+with a mesh, and with `lightbim=True` the three columns of
 [LightBIM](../guides/lightbim.md):
 
 - `footprint`: the outline of the mesh in plan, the union of its triangles projected to the
   XY plane, as a `geopolars.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
-  lying flat at the level of the `footprint_ref` row. Holes and separate parts survive. A
+  lying flat at the lowest z of the mesh. Holes and separate parts survive. A
   mesh with no plan area (all triangles vertical) gets `MULTIPOLYGON Z EMPTY`; a row
   without a mesh gets null.
   Every mesh is outlined, an `IfcOpeningElement`'s void included: filter openings out first
   for a plan of the elements.
-- `footprint_ref`: the `id` of the row whose level the footprint lies at: the row's
-  level ([`level_ids`](#level_ids)) when it has one, else the row itself at the lowest z of its mesh.
 
-Every row's `parent_id` must be in the frame: filter the elements, but keep the rows that
-others are part of, or `simple_features` raises. For shapely, decode the column with
+For shapely, decode the column with
 `bimpolars.geometry.geometries(bimdf["footprint"])`.
 
 ### lightbim_features

@@ -138,9 +138,12 @@ def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
             pl.Series("parent_id", [row.get("parent_id") for row in rows], dtype=pl.String),
             pl.Series("class", [row["class"] for row in rows], dtype=pl.Categorical),
             properties_series(
-                [{"name": row.get("name"), **(row.get("properties") or {})} for row in rows]
+                [
+                    {"name": row.get("name"), "elevation": row.get("elevation")}
+                    | (row.get("properties") or {})
+                    for row in rows
+                ]
             ),
-            pl.Series("elevation", [row.get("elevation") for row in rows], dtype=pl.Float64),
             pl.Series(
                 "native_geom",
                 native_geom,

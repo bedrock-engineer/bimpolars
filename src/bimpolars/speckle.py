@@ -33,7 +33,7 @@ from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.data import fetch_bundle
 from bimpolars.frame import model_frame
 from bimpolars.mesh import UNSTYLED, SourceMesh, Style, mesh_frame, styled_mesh
-from bimpolars.properties import NAME_KEY, properties_series
+from bimpolars.properties import ELEVATION_KEY, NAME_KEY, properties_series
 
 if TYPE_CHECKING:
     from bimpolars._bundle import bundle_model, bundle_objects
@@ -225,7 +225,7 @@ def read_speckle(
       element that the bundle names as its parent (the curtain wall of a mullion), else its level
       (``level-<node id>``). An element whose parent is on no level while it is on one itself
       points to that level. The levels get rows of their own (class ``LEVEL_CLASS``) with their
-      ``elevation``. ``bimpolars.level_ids`` finds the level of every row.
+      ``elevation`` among the properties. ``bimpolars.level_ids`` finds the level of every row.
     - ``class``: the object's ``category``, else the Revit category the bundle has for the
       applicationId, else the object's ``speckle_type``. Categorical.
     - ``properties``: a ``polars.Map`` of the values by their dotted path in the property tree
@@ -829,7 +829,6 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
     ids: list[str] = []
     classes: list[str | None] = []
     parents: list[str | None] = []
-    elevations: list[float | None] = []
     properties: list[dict[str, Any]] = []
     meshes: list[SourceMesh] = []
     positions: list[int | None] = []
@@ -841,8 +840,8 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             ids.append(level_id)
             classes.append(LEVEL_CLASS)
             parents.append(None)
-            elevations.append(None if elevation is None else float(elevation) * level_scale)
-            properties.append({NAME_KEY: level_name})
+            level = None if elevation is None else float(elevation) * level_scale
+            properties.append({NAME_KEY: level_name, ELEVATION_KEY: level})
             positions.append(None)
     for row in rows:
         ids.append(row.key)
@@ -865,7 +864,6 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
                         target.setdefault(key, value)
         classes.append(klass or row.speckle_type)
         parents.append(parent)
-        elevations.append(None)
         properties.append({NAME_KEY: row_name, **row_fields})
         mesh = _row_mesh(row.parts)
         if mesh is None:
@@ -882,7 +880,6 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             ids.append(app_id)
             classes.append(info.categories.get(app_id))
             parents.append(info.parent_of.get(app_id))
-            elevations.append(None)
             properties.append({NAME_KEY: info.names.get(app_id), **info.fields.get(app_id, {})})
             positions.append(None)
     geometry = mesh_frame(meshes, unit=unit.conversion_factor)
@@ -893,7 +890,6 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             pl.Series("parent_id", parents, dtype=pl.String),
             pl.Series("class", classes, dtype=pl.Categorical),
             properties_series(properties),
-            pl.Series("elevation", elevations, dtype=pl.Float64),
             pl.Series("native_geom", [None] * len(ids), dtype=pl.Null),
             geometry["mesh"].gather(gather),
             geometry["bbox"].gather(gather),

@@ -191,7 +191,7 @@ def test_write_parquet_writes_geoparquet(small: pl.DataFrame, tmp_path: Path) ->
     assert back.equals(small)
     assert back.schema == small.schema
     plain = tmp_path / "plain.parquet"
-    write_parquet(small.drop("footprint", "footprint_ref"), plain)
+    write_parquet(small.drop("footprint"), plain)
     assert GEO_METADATA_KEY not in pl.read_parquet_metadata(plain)
 
 
@@ -210,7 +210,7 @@ def test_geopandas_reads_the_crs_and_the_bbox_covering(
     geopandas = pytest.importorskip("geopandas")
     path = tmp_path / "sixty5.parquet"
     write_parquet(sixty5_structural_features, path)
-    columns = ["id", "class", "footprint_ref", "footprint", "bbox"]
+    columns = ["id", "class", "footprint", "bbox"]
     gdf = geopandas.read_parquet(path, columns=columns)
     assert len(gdf) == 2687
     assert gdf.geometry.name == "footprint"

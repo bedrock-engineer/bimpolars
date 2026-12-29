@@ -157,10 +157,10 @@ def test_parent_id_follows_the_spatial_structure(sixty5_structural: pl.DataFrame
 
 def test_elevation_on_storeys(sixty5_structural: pl.DataFrame) -> None:
     frame = sixty5_structural
-    storeys = frame.filter(pl.col("class") == "IfcBuildingStorey").sort("elevation")
-    assert storeys["elevation"].null_count() == 0
-    assert storeys["elevation"].head(4).to_list() == [0.0, 4500.0, 7700.0, 10900.0]
-    assert frame.filter(pl.col("class") != "IfcBuildingStorey")["elevation"].null_count() == 2668
+    levels = frame.select("class", prop("elevation", "number")).drop_nulls("elevation")
+    assert len(levels) == 19
+    assert set(levels["class"]) == {"IfcBuildingStorey"}
+    assert levels["elevation"].sort().head(4).to_list() == [0.0, 4500.0, 7700.0, 10900.0]
 
 
 def test_properties(sixty5_structural: pl.DataFrame) -> None:

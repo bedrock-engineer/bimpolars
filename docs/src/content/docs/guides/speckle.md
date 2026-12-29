@@ -20,7 +20,7 @@ objects = bim.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.vers
 bimdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
 bimdf.filter(pl.col("class") == "Walls").select(
     "id",
-    "parent_id",  # the level: a row with class "Levels" and the elevation
+    "parent_id",  # the level: a row with class "Levels"
     bim.prop("name", "text"),
     family=bim.prop("object.family", "text"),
     volume=bim.prop("properties.Parameters.Instance Parameters.Dimensions.Volume", "number"),
@@ -58,10 +58,10 @@ same.equals(bimdf)  # True: the bucket's objects were built the same way
   (the eav `unit` column: lengths in millimeters, areas in square meters, volumes in cubic
   meters, the `Volume` above included); it is not scaled to the model unit.
 - With a bundle, the levels (the envelope's level nodes) become rows of class `Levels` with
-  their `elevation` and the id `level-<node id>`, and `parent_id` points at
+  their name and `elevation` as properties and the id `level-<node id>`, and `parent_id` points at
   what an element is part of (the curtain wall of a mullion, the railing of a handrail), else at its
-  level, so `simple_features` places the footprints at the level. Without one, `parent_id`
-  and `elevation` are null.
+  level. `level_ids` finds the level of every row. Without a bundle `parent_id` is null and there are no
+  levels.
 - `mesh` and `bbox` in the model's CRS; quads and n-gons are fan-triangulated. A material is the
   `RenderMaterial` the root's `renderMaterialProxies` give the mesh, its element or its
   instance; a definition's mesh without one gets, with a bundle, the material the envelope

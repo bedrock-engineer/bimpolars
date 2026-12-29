@@ -107,8 +107,15 @@ def test_the_struct_of_layout_4_becomes_a_map() -> None:
     )
     rows = [{"A": {"n": 1, "b": None, "l": [1, 2]}, "B": None}, None, {"A": None, "B": {"s": "x"}}]
     series = layout_4_properties(
-        pl.Series("properties", rows, dtype=dtype), pl.Series("name", ["w", None, None])
+        pl.Series("properties", rows, dtype=dtype),
+        pl.DataFrame({"name": ["w", None, None], "elevation": [None, 3.0, None]}),
     )
-    assert plain(series) == [{"name": "w", "A.n": 1.0, "A.l": "[1, 2]"}, {}, {"B.s": "x"}]
-    empty = layout_4_properties(pl.Series("properties", [None, None], dtype=pl.Null), None)
+    assert plain(series) == [
+        {"name": "w", "A.n": 1.0, "A.l": "[1, 2]"},
+        {"elevation": 3.0},
+        {"B.s": "x"},
+    ]
+    empty = layout_4_properties(
+        pl.Series("properties", [None, None], dtype=pl.Null), pl.DataFrame()
+    )
     assert empty.dtype == PROPERTIES_DTYPE and plain(empty) == [{}, {}]

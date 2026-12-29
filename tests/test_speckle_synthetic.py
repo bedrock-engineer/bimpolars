@@ -368,7 +368,6 @@ def test_one_row_per_element_and_placements_fold(bare: pl.DataFrame) -> None:
         "Beam",
     ]
     assert bare["parent_id"].null_count() == 7
-    assert bare["elevation"].null_count() == 7
 
 
 def test_meshes_are_merged_scaled_and_triangulated(bare: pl.DataFrame) -> None:
@@ -526,7 +525,8 @@ def test_bundle_fills_class_name_properties_and_levels(bundled: pl.DataFrame) ->
     level = row(bundled, "level-7")
     assert level["class"] == LEVEL_CLASS
     assert plain(bundled, "level-7")["name"] == "Level 1"
-    assert level["elevation"] == 3000.0  # the bundle is in metres, the model in millimetres
+    # the bundle is in metres, the model in millimetres
+    assert plain(bundled, "level-7")["elevation"] == 3000.0
     assert level["mesh"] is None
     assert frame["parent_id"].to_list() == [
         None,

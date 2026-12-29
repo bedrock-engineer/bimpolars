@@ -34,8 +34,7 @@ Struct) with shapely and pyproj, and label the result with the target CRS.
 ## to_crs
 
 - `to_crs` moves `mesh`, the columns of `geobim.WKB_COLUMNS` (`footprint`, `lightbim`;
-  never `geog`, which is always OGC:CRS84h) and `elevation` (as a point at the plan centre of
-  the model).
+  never `geog`, which is always OGC:CRS84h), and leaves `properties` alone.
 - A mesh keeps its positions; only its `matrix` changes (#62). `_affine_matrix` fits one
   matrix to the move at 9 points of a cube of at least 500 m around the model and accepts it
   within 1 µm (`AFFINE_TOLERANCE`): then every row gets that matrix times its own. Otherwise

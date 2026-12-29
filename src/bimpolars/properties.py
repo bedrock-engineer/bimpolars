@@ -24,6 +24,11 @@ IFC, ``PredefinedType`` (the element's or its type's, ``ObjectType`` when USERDE
 NAME_KEY = "name"
 """The key under which the readers keep an element's name."""
 
+ELEVATION_KEY = "elevation"
+"""The property with the level of a storey, as the source gives it, in its length unit.
+
+``bimpolars.level_ids`` knows a storey or level by it."""
+
 PROPERTIES_COLUMN = "properties"
 """The name of the properties column."""
 
@@ -187,22 +192,20 @@ def property_rows(properties: pl.Series) -> pl.DataFrame:
     )
 
 
-def layout_4_properties(properties: pl.Series, names: pl.Series | None) -> pl.Series:
+def layout_4_properties(properties: pl.Series, own: pl.DataFrame) -> pl.Series:
     """Turns a ``properties`` column of Parquet layouts 1 to 4 into ``PROPERTIES_DTYPE``.
 
     Up to layout 4 the column was a Struct with a Struct per property set, or Null without any,
-    and the element's name a column of its own.
+    and the name of an element and the elevation of a storey were columns.
 
     Args:
         properties (pl.Series): The Struct column, or a Null one.
-        names (pl.Series | None): The ``name`` column, if the frame has one.
+        own (pl.DataFrame): The ``name`` and ``elevation`` columns, those of them the frame has.
 
     Returns:
-        pl.Series: The Maps, with the names under ``NAME_KEY``.
+        pl.Series: The Maps, with the columns of ``own`` under their names.
     """
-    parts = []
-    if names is not None and names.dtype != pl.Null:
-        parts.append(_long_values(NAME_KEY, names.cast(pl.String)))
+    parts = [_long_values(column.name, column) for column in own if column.dtype != pl.Null]
     if isinstance(properties.dtype, pl.Struct):
         for pset in properties.struct.fields:
             values = properties.struct.field(pset)

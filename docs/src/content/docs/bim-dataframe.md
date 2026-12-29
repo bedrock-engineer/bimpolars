@@ -29,7 +29,6 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
 | `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
 | `properties` | Everything else that is known about the element, its name included |
-| `elevation` | The level of a storey |
 | `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
@@ -66,8 +65,8 @@ is on:
 bimdf.with_columns(bim.level_ids(bimdf))
 ```
 
-Keep the rows that others are part of when you filter: without the storeys, `level_ids` and
-`simple_features` stop with an error.
+A storey is a row with the property `elevation`. Call `level_ids` before you filter: it needs the rows of
+the storeys, and of everything else that is a parent.
 
 ## The BIM CRS
 
@@ -114,8 +113,9 @@ bimpolars.set_crs(frame, crs)
 ```
 
 A CRS goes in in any form pyproj reads: PROJJSON, a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
-or WKT (`bimpolars.CRSLike`). `native_geom` and `elevation` don't name a CRS themselves, and are in
-the BIM CRS too. `geog` is always OGC:CRS84h.
+or WKT (`bimpolars.CRSLike`). `native_geom` doesn't name a CRS itself, and is in
+the BIM CRS too. The numbers in `properties` stay as the source gave them, in its units, also after
+`to_crs`. `geog` is always OGC:CRS84h.
 
 `bim.concat` stacks models in one BIM CRS, and refuses models in different ones: move them into one
 with `bim.to_crs`, or stack only their `geog`.

@@ -20,7 +20,7 @@ projected CRSs and footprints projected to XY).
   one row per element.
 - `class` = the object's `category`, else the bundle's category, else `speckle_type` (null when
   the object has none).
-- Levels become rows (`level-<node id>`, class `Levels`, `elevation` in model units).
+- Levels become rows (`level-<node id>`, class `Levels`, the property `elevation` in model units).
   `parent_id` is the object the envelope's `SUBELEMENT` relation names, else the level. An
   element whose chain of parents reaches no level keeps its own level as its parent
   (`_parents`): 23 elements of the arch sample and 69 of the str sample would lose their

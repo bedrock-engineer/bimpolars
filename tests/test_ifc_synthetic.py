@@ -113,7 +113,7 @@ def test_rows(synthetic: pl.DataFrame) -> None:
 
 def test_storey_level_falls_back_to_the_elevation_attribute(synthetic: pl.DataFrame) -> None:
     storey = synthetic.filter(pl.col("class") == "IfcBuildingStorey")
-    assert storey["elevation"].to_list() == [3.0]
+    assert storey.select(prop("elevation", "number")).to_series().to_list() == [3.0]
 
 
 def test_nameless_style_gets_a_fallback_name(

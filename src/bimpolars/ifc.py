@@ -28,7 +28,7 @@ except ImportError as error:
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.frame import NATIVE_GEOM_DTYPE, model_frame
 from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, SourceMesh, Style, mesh_frame, styled_mesh
-from bimpolars.properties import ATTRIBUTES_PSET, NAME_KEY, properties_series
+from bimpolars.properties import ATTRIBUTES_PSET, ELEVATION_KEY, NAME_KEY, properties_series
 
 _ARC_STEP = math.radians(11.25)
 """The angle between the points that sample an arc of a profile: 32 points on a circle."""
@@ -60,8 +60,8 @@ def read_ifc(
       included, by ``<set>.<name>`` (``BaseQuantities.NetVolume``); see
       ``bimpolars.properties.properties_series``. ``name`` is the Name attribute, and
       ``attributes.PredefinedType`` the entity's predefined type (resolved through its type and
-      ``ObjectType``) when it has one.
-    - ``elevation``: on storeys, the level in model coordinates; see ``_elevations``.
+      ``ObjectType``) when it has one. A storey has its level in model coordinates in
+      ``elevation``; see ``_elevations``.
     - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the ``IfcExtrudedAreaSolid``
       items of the Body representation (mapped items resolved; a difference or intersection
       reduced to its first operand, flagged ``clipped``; both operands of a union), each with
@@ -101,7 +101,10 @@ def read_ifc(
     classes = [product.is_a() for product in products]
     parents = [_parent(product) for product in products]
     elevations = _elevations(products)
-    rows = [_properties(product) for product in products]
+    rows = [
+        _properties(product) | {ELEVATION_KEY: elevation}
+        for product, elevation in zip(products, elevations, strict=True)
+    ]
     native_geom = _native_geoms(products)
     # Rows without a shape get a null mesh and bbox. The shapes are keyed by STEP id, so two
     # products that share a GlobalId (it happens) each keep their own mesh.
@@ -123,7 +126,6 @@ def read_ifc(
             pl.Series("parent_id", parents, dtype=pl.String),
             pl.Series("class", classes, dtype=pl.Categorical),
             properties,
-            pl.Series("elevation", elevations, dtype=pl.Float64),
             native_geom,
             shapes["mesh"].gather(positions),
             shapes["bbox"].gather(positions),

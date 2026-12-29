@@ -333,7 +333,8 @@ def test_to_crs_moves_the_geometry_columns_together() -> None:
     assert footprint.area == pytest.approx(0.5 * 0.8, abs=1e-6)
     z = shapely.get_coordinates(footprint, include_z=True)[:, 2]
     assert np.abs(z - (18.625 + 3.0)).max() < 1e-9
-    assert frame["elevation"].to_list() == [None, None, pytest.approx(18.625 + 3.0), None]
+    # the properties stay the source's
+    assert frame["properties"].equals(bimdf["properties"])
 
 
 def inside_bbox(footprint: shapely.Geometry, bbox: dict[str, float]) -> bool:
@@ -410,8 +411,8 @@ def test_clamping_a_footprint_to_its_bbox_keeps_z() -> None:
 def test_footprints_moved_to_a_geographic_crs_keep_z(
     sixty5_structural_features: pl.DataFrame,
 ) -> None:
-    """Every Sixty5 footprint in OGC:CRS84h is a MultiPolygon Z at its storey's moved level,
-    inside its bbox, and the GeoParquet metadata lists Z types only."""
+    """Every Sixty5 footprint in OGC:CRS84h is a MultiPolygon Z at the moved lowest z of its
+    element, inside its bbox, and the GeoParquet metadata lists Z types only."""
     georeferenced = set_crs(sixty5_structural_features, SIXTY5.crs())
     geographic = to_crs(georeferenced.drop("mesh"), "OGC:CRS84h")
     frame = geographic
@@ -419,13 +420,10 @@ def test_footprints_moved_to_a_geographic_crs_keep_z(
     has = np.array([f is not None and not f.is_empty for f in moved])
     assert has.sum() == 2647
     assert shapely.has_z(moved[has]).all()
-    levels = dict(frame.select("id", "elevation").iter_rows())
-    refs = frame["footprint_ref"].to_numpy()
-    for ref, footprint in zip(refs[has], moved[has], strict=True):
+    lowest = frame["bbox"].ext.storage().struct.field("zmin").to_numpy()
+    for zmin, footprint in zip(lowest[has], moved[has], strict=True):
         z = shapely.get_coordinates(footprint, include_z=True)[:, 2]
-        # The level moves at the plan centre of the model; the footprint at its own place,
-        # where the height differs by what the geoid does over 100 m
-        assert np.abs(z - levels[ref]).max() < 0.01
+        assert np.abs(z - zmin).max() < 0.01  # what the geoid does over an element
     bboxes = [bbox for bbox, present in zip(frame["bbox"], has, strict=True) if present]
     for footprint, bbox in zip(moved[has], bboxes, strict=True):
         assert inside_bbox(footprint, bbox)
@@ -502,17 +500,14 @@ def test_to_crs_of_sixty5_puts_the_model_where_the_notebook_does(
     assert abs(extent[1] - SIXTY5.northing) < 100 and abs(extent[4] - SIXTY5.northing) < 100
     assert -12 < extent[2] < extent[5] < 76
 
-    # Storey levels move with the model, and the footprints keep lying at them
-    levels = sixty5_structural_features["elevation"].drop_nulls().to_numpy()
-    moved_levels = frame["elevation"].drop_nulls().to_numpy()
-    assert np.abs(moved_levels - (SIXTY5.orthometric_height + 0.001 * levels)).max() < 1e-9
+    # The footprints keep lying at the bottom of their element
     moved = footprints(sixty5_rd)
-    storeys = dict(frame.select("id", "elevation").iter_rows())
-    for ref, footprint in zip(frame["footprint_ref"], moved, strict=True):
+    lowest = frame["bbox"].ext.storage().struct.field("zmin")
+    for zmin, footprint in zip(lowest, moved, strict=True):
         if footprint is None or footprint.is_empty:
             continue
         z = shapely.get_coordinates(footprint, include_z=True)[:, 2]
-        assert np.abs(z - storeys[ref]).max() < 1e-9
+        assert np.abs(z - zmin).max() < 1e-6
     # and inside their bbox, the GeoParquet covering
     bounds = shapely.bounds(moved)
     low = frame.select(
@@ -795,13 +790,12 @@ def test_with_geog_puts_sixty5_at_strijp_s(
     assert np.abs(got[:, :2] - expected[:, :2]).max() < 1e-9
     assert np.abs(got[:, 2] - expected[:, 2]).max() < 1e-6
 
-    # Heights: the footprints lie at their storey's NAP level, and geog has that as an
-    # ellipsoidal height (NAP plus the geoid, 40 to 50 m at Eindhoven) when PROJ has the
+    # Heights: the footprints lie at the NAP height of their element's bottom, and geog has that
+    # as an ellipsoidal height (NAP plus the geoid, 40 to 50 m at Eindhoven) when PROJ has the
     # NSGI grids; without them its ballpark vertical step passes the NAP height through
-    levels = dict(sixty5_structural_features.select("id", "elevation").iter_rows())
-    refs = frame["footprint_ref"].to_numpy()[has]
+    lowest = sixty5_structural_features["bbox"].ext.storage().struct.field("zmin").to_numpy()
     nap = np.repeat(
-        [SIXTY5.orthometric_height + 0.001 * levels[ref] for ref in refs],
+        [SIXTY5.orthometric_height + 0.001 * z for z in lowest[has]],
         shapely.get_num_coordinates(geog[has]),
     )
     group = pyproj.transformer.TransformerGroup("EPSG:7415", "OGC:CRS84h", always_xy=True)

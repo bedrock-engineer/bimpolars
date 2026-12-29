@@ -107,6 +107,11 @@ def names(bimdf: pl.DataFrame) -> pl.Series:
     return bimdf.select(prop("name", "text")).to_series()
 
 
+def elevations(bimdf: pl.DataFrame) -> list[float | None]:
+    """The elevation of every row."""
+    return bimdf.select(prop("elevation", "number")).to_series().to_list()
+
+
 def extent(frame: pl.DataFrame) -> np.ndarray:
     bbox = pl.col("bbox").ext.storage().struct
     return np.array(
@@ -325,7 +330,7 @@ def test_levels_and_parents(arch: pl.DataFrame) -> None:
         "Roof",
         "Parapet",
     ]
-    assert levels["elevation"].to_list() == pytest.approx([0.0, 3800.0, 7600.0, 11400.0, 12000.0])
+    assert elevations(levels) == pytest.approx([0.0, 3800.0, 7600.0, 11400.0, 12000.0])
     assert levels["mesh"].null_count() == 5
     assert levels["parent_id"].null_count() == 5
     elements = frame.filter(pl.col("class") != LEVEL_CLASS)
@@ -337,17 +342,14 @@ def test_levels_and_parents(arch: pl.DataFrame) -> None:
     mullions = elements.filter(pl.col("class") == "Curtain Wall Mullions")
     parents = frame.filter(pl.col("id").is_in(mullions["parent_id"].unique().implode()))
     assert "Walls" in parents["class"].unique()
-    assert elements["elevation"].null_count() == len(elements)
-    features = simple_features(arch)
-    at_level = features.filter(pl.col("footprint_ref").str.starts_with("level-"))
-    assert len(at_level) == 5560
-    assert features["footprint"].null_count() == 309
+    assert set(elevations(elements)) == {None}
+    assert simple_features(arch)["footprint"].null_count() == 309
 
 
 def test_properties(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
     frame = arch
     keys = property_rows(frame["properties"])["key"].unique().cast(pl.String)
-    assert len(keys) == 656 + 1  # and the name
+    assert len(keys) == 656 + 2  # and the name and elevation
     # the eav gives elementId as a double (130846.0), as specklepy's to_base does
     assert values(frame, "properties", "elementId").dtype == pl.Float64
     assert values(frame, "properties", "builtInCategory").dtype == pl.String
@@ -450,9 +452,8 @@ def test_structural(structural: pl.DataFrame) -> None:
     # 918 elements with an object + 17 the bundle alone knows (13 beam systems, 2 trusses,
     # 2 reinforcements) + 4 levels
     assert len(frame) == 939
-    assert frame.filter(pl.col("class") == LEVEL_CLASS)["elevation"].to_list() == pytest.approx(
-        [0.0, 3800.0, 7600.0, 11400.0]
-    )
+    levels = frame.filter(pl.col("class") == LEVEL_CLASS)
+    assert elevations(levels) == pytest.approx([0.0, 3800.0, 7600.0, 11400.0])
     # every element with an object has a mesh: the 841 placed with an empty definition carry
     # their own geometry (test_own_geometry_and_placements)
     assert frame["mesh"].is_not_null().sum() == 918

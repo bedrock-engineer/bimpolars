@@ -17,7 +17,6 @@ from bimpolars import (
     data,
     element_meshes_glb,
     engineering_crs,
-    level_ids,
     prop,
     read_ifc,
     simple_features,
@@ -36,7 +35,7 @@ def z_values(geometry: Any) -> set[float]:
     return {float(z) for z in shapely.get_coordinates(geometry, include_z=True)[:, 2]}
 
 
-def test_box_footprint_lies_at_its_storey() -> None:
+def test_box_footprint_lies_at_its_lowest_z() -> None:
     column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     bimdf = simple_features(model([*SPATIAL, column]))
@@ -44,8 +43,6 @@ def test_box_footprint_lies_at_its_storey() -> None:
     assert frame.columns == [*MODEL_COLUMNS, *FEATURE_COLUMNS]
     assert isinstance(frame.schema["footprint"], FOOTPRINT_DTYPE)
     assert crs_label(frame.schema["footprint"]) == crs_label(frame.schema["bbox"])
-    assert frame.schema["footprint_ref"] == pl.String
-    assert frame["footprint_ref"].to_list() == [None, None, None, "storey"]
     assert frame["footprint"].null_count() == 3
     footprint = footprints(bimdf)[3]
     assert footprint.geom_type == "MultiPolygon"
@@ -54,19 +51,8 @@ def test_box_footprint_lies_at_its_storey() -> None:
     # the mesh's positions are float32, a few nanometres off the authored box
     assert footprint.area == pytest.approx(500 * 800)
     assert footprint.bounds == pytest.approx((10, 20, 510, 820))
-    assert z_values(footprint) == {3000.0}
+    assert list(z_values(footprint)) == pytest.approx([3200.0])
     assert bim_projjson(bimdf) == engineering_crs("Synthetic", unit="millimetre")
-
-
-def test_element_without_a_level_lies_at_its_lowest_z() -> None:
-    in_building = {"id": "a", "class": "IfcSlab", "parent_id": "building"}
-    in_building["mesh"] = box(0, 0, -600, 1000, 1000, -200)
-    unplaced = {"id": "b", "class": "IfcSlab", "mesh": box(0, 0, 100, 10, 10, 110)}
-    bimdf = simple_features(model([*SPATIAL, in_building, unplaced]))
-    assert bimdf["footprint_ref"].to_list() == [None, None, None, "a", "b"]
-    a, b = footprints(bimdf)[3:]
-    assert list(z_values(a)) == pytest.approx([-600.0])
-    assert list(z_values(b)) == pytest.approx([100.0])
 
 
 def test_solids_with_only_an_id_and_a_mesh() -> None:
@@ -77,7 +63,6 @@ def test_solids_with_only_an_id_and_a_mesh() -> None:
     whole = model(solids)
     bimdf = simple_features(whole.select("id", "mesh"), lightbim=True)
     assert bimdf["bbox"].equals(whole["bbox"])
-    assert bimdf["footprint_ref"].to_list() == ["a", "b"]
     lowest = [min(z_values(shape)) for shape in footprints(bimdf)]
     assert lowest == pytest.approx([100, 0], abs=0.01)
     assert bimdf["lightbim_kind"].struct.field("member").to_list() == ["mass", "curve"]
@@ -103,7 +88,7 @@ def test_parts_and_holes_survive() -> None:
     assert len(holed.geoms) == 1
     assert len(holed.geoms[0].interiors) == 1
     assert holed.area == pytest.approx(30 * 30 - 10 * 10)
-    assert z_values(multi) == z_values(holed) == {3000.0}
+    assert [*z_values(multi), *z_values(holed)] == pytest.approx([0, 0], abs=1e-6)
     assert shapely.is_valid(multi) and shapely.is_valid(holed)
 
 
@@ -115,7 +100,6 @@ def test_vertical_mesh_has_an_empty_footprint() -> None:
     assert footprints(bimdf)[3].is_empty
     wkt = bimdf.select(geo.to_wkt("footprint").ext.storage())["footprint"]
     assert wkt[3] == "MULTIPOLYGON Z EMPTY"
-    assert bimdf["footprint_ref"][3] == "storey"
 
 
 def test_slanted_triangles_project_to_their_shadow() -> None:
@@ -202,18 +186,13 @@ def test_simple_features_checks_its_input() -> None:
         simple_features(duplicated)
 
 
-def test_a_frame_filtered_down_to_its_elements_is_refused() -> None:
+def test_a_footprint_does_not_depend_on_the_other_rows() -> None:
     column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(0, 0, 0, 1, 1, 1)
     bimdf = model([*SPATIAL, column])
-    columns_only = bimdf.filter(pl.col("class") == "IfcColumn")
-    with pytest.raises(ValueError, match="'storey'"):
-        simple_features(columns_only)
-    # Filtering the elements while keeping the spatial rows, or filtering afterwards, is fine
-    elements = bimdf.filter(pl.col("class") != "IfcOpeningElement")
-    assert simple_features(elements)["footprint_ref"].to_list()[-1] == "storey"
-    after = simple_features(bimdf).filter(pl.col("class") == "IfcColumn")
-    assert after["footprint_ref"].to_list() == ["storey"]
+    is_column = pl.col("class") == "IfcColumn"
+    before, after = simple_features(bimdf.filter(is_column)), simple_features(bimdf)
+    assert before.equals(after.filter(is_column))
 
 
 def check_footprints(bimdf: pl.DataFrame) -> pl.DataFrame:
@@ -223,7 +202,6 @@ def check_footprints(bimdf: pl.DataFrame) -> pl.DataFrame:
     assert frame.filter(pl.col("mesh").is_null())["footprint"].null_count() == len(
         frame.filter(pl.col("mesh").is_null())
     )
-    assert frame["footprint_ref"].null_count() == frame["mesh"].null_count()
     with_mesh = frame.filter(pl.col("mesh").is_not_null())
     shapes = geometries(with_mesh["footprint"])
     assert shapely.is_valid(shapes).all()
@@ -237,30 +215,14 @@ def check_footprints(bimdf: pl.DataFrame) -> pl.DataFrame:
     assert (inside[:, 1] >= boxes["ymin"].to_numpy()).all()
     assert (inside[:, 2] <= boxes["xmax"].to_numpy()).all()
     assert (inside[:, 3] <= boxes["ymax"].to_numpy()).all()
-    levels = frame.select(level_id=pl.col("id"), level=pl.col("elevation"))
-    refs = (
-        frame.with_columns(level_ids(frame))
-        .filter(pl.col("mesh").is_not_null())
-        .join(levels, on="level_id", how="left", maintain_order="left")
-    )
-    expected_ref = pl.coalesce("level_id", "id")
-    expected_z = (
-        pl.when(pl.col("level").is_not_null())
-        .then(pl.col("level"))
-        .otherwise(pl.col("bbox").ext.storage().struct.field("zmin"))
-    )
-    refs = refs.with_columns(expected_ref=expected_ref, expected_z=expected_z)
-    assert refs.filter(pl.col("footprint_ref") != pl.col("expected_ref")).is_empty()
     coordinates = shapely.get_coordinates(shapes, include_z=True, return_index=True)
     z_per_row = pl.DataFrame({"row": coordinates[1], "z": coordinates[0][:, 2]}).group_by("row")
     z_range = z_per_row.agg(pl.col("z").min().alias("zmin"), pl.col("z").max().alias("zmax"))
     z_range = z_range.sort("row")
-    expected = refs["expected_z"].to_numpy()[z_range["row"].to_numpy()]
+    expected = box["zmin"].to_numpy()[z_range["row"].to_numpy()]
     assert z_range["zmin"].to_numpy() == pytest.approx(expected)
     assert z_range["zmax"].to_numpy() == pytest.approx(expected)
-    return refs.select(
-        "id", prop("name", "text"), "class", "level_id", "footprint_ref"
-    ).with_columns(
+    return with_mesh.select("id", prop("name", "text"), "class").with_columns(
         parts=pl.Series(shapely.get_num_geometries(shapes)),
         area=pl.Series(shapely.area(shapes)),
         empty=pl.Series(shapely.is_empty(shapes)),
@@ -275,8 +237,6 @@ def test_sixty5_structural_footprints(sixty5_structural_features: pl.DataFrame) 
     assert (measures["parts"] > 1).sum() == 3
     assert not measures["empty"].any()
     assert measures["area"].min() > 0
-    # Every element sits in a storey with an elevation, so every footprint lies at its storey
-    assert measures.filter(pl.col("footprint_ref") != pl.col("level_id")).is_empty()
     columns = measures.filter(pl.col("name").str.contains("kolom vierkant_gen_lxb 500x800"))
     assert len(columns) > 0
     assert columns["area"].to_numpy() == pytest.approx(500 * 800)
@@ -289,9 +249,8 @@ def test_sixty5_structural_filtered_to_its_elements(sixty5_structural: pl.DataFr
     assert len(bimdf) == 2687 - 1284
     assert bimdf["footprint"].null_count() == 40
     assert bimdf.filter(pl.col("class") == "IfcOpeningElement").is_empty()
-    columns = frame.filter(pl.col("class") == "IfcColumn")
-    with pytest.raises(ValueError, match="keep the rows that others are part of"):
-        simple_features(columns)
+    columns = simple_features(frame.filter(pl.col("class") == "IfcColumn"))
+    assert columns["footprint"].null_count() == 0
 
 
 def test_sixty5_prefab_facade_footprints() -> None:
@@ -302,7 +261,6 @@ def test_sixty5_prefab_facade_footprints() -> None:
     # the reader's rounding of positions to 0.01 mm closes, so it comes out as one
     assert (measures["parts"] > 1).sum() == 0
     assert not measures["empty"].any()
-    assert measures.filter(pl.col("footprint_ref") != pl.col("level_id")).is_empty()
 
 
 @pytest.mark.slow

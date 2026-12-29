@@ -10,20 +10,22 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
+from bimpolars.properties import ELEVATION_KEY, PROPERTIES_COLUMN, PROPERTIES_DTYPE, prop
+
 PARENT_COLUMN = "parent_id"
 """The name of the column with the ``id`` of the row an element is directly part of."""
 
 
 def level_ids(bimdf: pl.DataFrame) -> pl.Series:
-    """The storey or level of every row: the nearest row up the tree that has an elevation.
+    """The storey or level of every row: the nearest row up the tree with an elevation.
 
     The walk starts at the row itself, so a storey is its own level, and goes up ``parent_id``. It
     gives ``bimdf.with_columns(bim.level_ids(bimdf))`` the level of a stair flight, whose parent
-    is the stair.
+    is the stair. A row with the property ``elevation`` is a level.
 
     Args:
-        bimdf (pl.DataFrame): A BIM DataFrame. Without a ``parent_id`` column only the rows with
-            an ``elevation`` have a level, and without an ``elevation`` column none has.
+        bimdf (pl.DataFrame): A BIM DataFrame. Without a ``parent_id`` column only the levels
+            themselves have one, and without a ``properties`` column no row has.
 
     Returns:
         pl.Series: The ``id`` of the level of every row, named ``level_id``, null for a row with
@@ -37,10 +39,10 @@ def level_ids(bimdf: pl.DataFrame) -> pl.Series:
     name = "level_id"
     if "id" not in bimdf.columns or bimdf["id"].n_unique() != len(bimdf):
         raise ValueError("the levels need a unique id per row")
-    if "elevation" not in bimdf.columns:
+    if bimdf.schema.get(PROPERTIES_COLUMN) != PROPERTIES_DTYPE:
         return pl.Series(name, [None] * len(bimdf), dtype=pl.String)
     ids = bimdf["id"]
-    levels = bimdf["elevation"].is_not_null().to_numpy()
+    levels = bimdf.select(prop(ELEVATION_KEY, "number").is_not_null()).to_series().to_numpy()
     at = np.arange(len(bimdf))
     parents = parent_rows(bimdf)
     # every pass moves the rows that are not at a level yet one parent up
