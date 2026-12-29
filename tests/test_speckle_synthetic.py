@@ -14,7 +14,6 @@ import pytest
 from bimpolars import (
     MESH_DTYPE,
     Mesh,
-    level_ids,
     prop,
     read_speckle,
     version_objects,
@@ -701,8 +700,6 @@ def test_an_element_points_to_what_it_is_part_of() -> None:
     assert row(bimdf, "w1")["parent_id"] == "level-7"
     assert row(bimdf, "col-1")["parent_id"] == "w1"
     assert row(bimdf, "e1")["parent_id"] == "col-1"
-    levels = dict(zip(bimdf["id"], level_ids(bimdf), strict=True))
-    assert levels["e1"] == levels["w1"] == levels["level-7"] == "level-7"
     # a wall on no level leaves the column its own level, so that no element loses it
     relations = tables["envelope.relations"]
     tables["envelope.relations"] = relations.filter((pl.col("rel") != 7) | (pl.col("src") != 0))

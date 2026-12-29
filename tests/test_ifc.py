@@ -12,7 +12,6 @@ from bimpolars import (
     NATIVE_GEOM_DTYPE,
     Mesh,
     data,
-    level_ids,
     prop,
     read_ifc,
     read_parquet,
@@ -151,8 +150,8 @@ def test_parent_id_follows_the_spatial_structure(sixty5_structural: pl.DataFrame
     assert set(others.filter(~openings)["parent_id"]) <= set(storeys["id"])
     # an opening is part of the element it is cut from
     assert set(others.filter(openings)["parent_id"]).isdisjoint(storeys["id"])
-    levels = frame.with_columns(level_ids(frame)).filter(~pl.col("class").is_in(SPATIAL))
-    assert set(levels["level_id"]) <= set(storeys["id"])
+    # and every parent is a row
+    assert set(others["parent_id"]) <= set(frame["id"])
 
 
 def test_elevation_on_storeys(sixty5_structural: pl.DataFrame) -> None:

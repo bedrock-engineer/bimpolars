@@ -32,7 +32,6 @@ from bimpolars.geometry import (
 from bimpolars.geoparquet import GEOMETRY_COLUMNS, write_geoparquet
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes
 from bimpolars.properties import ELEVATION_KEY, NAME_KEY, layout_4_properties
-from bimpolars.tree import PARENT_COLUMN
 
 # re-exported: the text the geometry dtypes hold, and the mesh dtype with its storage
 __all__ = ["MATERIAL_DTYPE", "MESH_DTYPE", "PRIMITIVE_DTYPE", "Mesh", "crs_text"]
@@ -440,8 +439,8 @@ def _layout_5_columns(frame: pl.DataFrame) -> pl.DataFrame:
         properties = layout_4_properties(frame["properties"], frame.select(own))
         frame = frame.with_columns(properties).drop(own)
     frame = frame.drop("footprint_ref", strict=False)
-    if "container" in frame.columns and PARENT_COLUMN not in frame.columns:
-        frame = frame.rename({"container": PARENT_COLUMN})
+    if "container" in frame.columns and "parent_id" not in frame.columns:
+        frame = frame.rename({"container": "parent_id"})
     order = [column for column in MODEL_COLUMNS if column in frame.columns]
     return frame.select(*order, *(column for column in frame.columns if column not in order))
 

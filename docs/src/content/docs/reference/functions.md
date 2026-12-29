@@ -157,16 +157,6 @@ Replaces the `properties` column by one typed column per property: all propertie
 `names`. A property that has values of different kinds becomes text. Filter first: a whole model can have tens
 of thousands of different properties.
 
-### level_ids
-
-```python
-level_ids(bimdf)
-```
-
-The `id` of the level each row is on, as a Series `level_id`: the nearest row with the property `elevation`, looking from
-the row itself up through `parent_id`. Null for a row that is on no level. Raises when a `parent_id` isn't in the
-frame.
-
 ## Footprints and LightBIM
 
 ### simple_features

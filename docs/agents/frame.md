@@ -70,8 +70,7 @@ outlines every mesh, openings included, because GeoParquet needs `footprint` nul
 `bbox` is).
 
 Only `id` and one geometry column are obligatory. `parent_id` is the one row a row is directly
-part of; a link an element can have several of doesn't go in a column. `src/bimpolars/tree.py`
-walks up the `parent_id`s (`level_ids`), level by level over the whole column at once.
+part of; a link an element can have several of doesn't go in a column.
 
 ## Properties
 
@@ -87,7 +86,7 @@ with `property_rows` (one row per value).
 - A Map makes no difference between a property that a row lacks and one that is null:
   `properties_series` leaves nulls out.
 - The level of a storey is the property `elevation` (`ELEVATION_KEY`), in the source's
-  coordinates and unit; `level_ids` knows a storey by it. `to_crs` leaves all properties as they
+  coordinates and unit. `to_crs` leaves all properties as they
   are. A height that has to move with the CRS belongs in a geometry column.
 - GDAL 3.13 skips a Map with the `large_string` or dictionary keys polars writes ("unhandled
   type") and reads the rest of the file, so QGIS shows no properties: call `unnest_properties`

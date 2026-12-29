@@ -51,7 +51,6 @@ from bimpolars.properties import (
     unnest_properties,
 )
 from bimpolars.speckle import read_speckle, version_objects
-from bimpolars.tree import level_ids
 
 if TYPE_CHECKING:
     from bimpolars.ifc import read_ifc
@@ -80,7 +79,6 @@ __all__ = [
     "element_meshes_glb",
     "engineering_crs",
     "georeferenced_bim_crs",
-    "level_ids",
     "linearized_site_to_ecef",
     "plan_outline",
     "prop",

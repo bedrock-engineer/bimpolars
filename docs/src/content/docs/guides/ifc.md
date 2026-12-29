@@ -67,17 +67,16 @@ touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys ha
 
 ## Count the columns per storey
 
-`bimdf` is a Polars DataFrame, so you can query it like any other. The storeys are rows too, and `level_ids`
-gives the `id` of the storey each element is on, so a join gives every column its storey:
+`bimdf` is a Polars DataFrame, so you can query it like any other. The storeys are rows too, and the
+`parent_id` of a column is the `id` of its storey, so a join gives every column its storey:
 
 ```python
 storeys = bimdf.filter(pl.col("class") == "IfcBuildingStorey").select(
-    level_id="id", storey=bim.prop("name", "text"), level=bim.prop("elevation", "number")
+    parent_id="id", storey=bim.prop("name", "text"), level=bim.prop("elevation", "number")
 )
 (
-    bimdf.with_columns(bim.level_ids(bimdf))
-    .filter(pl.col("class") == "IfcColumn")
-    .join(storeys, on="level_id")
+    bimdf.filter(pl.col("class") == "IfcColumn")
+    .join(storeys, on="parent_id")
     .group_by("storey", "level")
     .len("columns")
     .sort("level")

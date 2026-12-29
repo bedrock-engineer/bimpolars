@@ -25,9 +25,7 @@ NAME_KEY = "name"
 """The key under which the readers keep an element's name."""
 
 ELEVATION_KEY = "elevation"
-"""The property with the level of a storey, as the source gives it, in its length unit.
-
-``bimpolars.level_ids`` knows a storey or level by it."""
+"""The key of the level of a storey, as the source gives it, in its length unit."""
 
 PROPERTIES_COLUMN = "properties"
 """The name of the properties column."""

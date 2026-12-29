@@ -54,7 +54,7 @@ def read_ifc(
     - ``parent_id``: the ``id`` of the row it is directly part of: the assembly of a part (the stair
       of a stair flight), the element of an opening or a port, else the spatial element it sits in,
       a storey for most; for a spatial element, its parent in the spatial structure. Null for the
-      site and for an element that is part of nothing. ``bimpolars.level_ids`` finds the storey.
+      site and for an element that is part of nothing.
     - ``class``: the IFC class, Categorical.
     - ``properties``: a ``polars.Map`` of the element's property and quantity sets, the type's
       included, by ``<set>.<name>`` (``BaseQuantities.NetVolume``); see

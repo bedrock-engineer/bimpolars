@@ -20,7 +20,6 @@ from bimpolars import (
     MESH_DTYPE,
     Mesh,
     data,
-    level_ids,
     prop,
     read_ifc,
     read_parquet,
@@ -335,9 +334,11 @@ def test_levels_and_parents(arch: pl.DataFrame) -> None:
     assert levels["parent_id"].null_count() == 5
     elements = frame.filter(pl.col("class") != LEVEL_CLASS)
     # three topographies, two slab edges, two masses, a beam and the bundle-only beam system
-    level_of = frame.with_columns(level_ids(frame)).filter(pl.col("class") != LEVEL_CLASS)
-    assert level_of["level_id"].null_count() == 9
-    assert set(level_of["level_id"].drop_nulls()) <= set(levels["id"])
+    parent = dict(frame.select("id", "parent_id").iter_rows())
+    tops = elements["id"].to_list()
+    while any(parent[top] for top in tops):
+        tops = [parent[top] or top for top in tops]
+    assert sum(top not in set(levels["id"]) for top in tops) == 9
     # the parts of a curtain wall point to the wall, and the wall to its level
     mullions = elements.filter(pl.col("class") == "Curtain Wall Mullions")
     parents = frame.filter(pl.col("id").is_in(mullions["parent_id"].unique().implode()))

@@ -58,15 +58,9 @@ bim.unnest_properties(walls)
 
 ## Parents
 
-`parent_id` only says what a row is directly part of. `level_ids` looks further up, for the storey each row
-is on:
-
-```python
-bimdf.with_columns(bim.level_ids(bimdf))
-```
-
-A storey is a row with the property `elevation`. Call `level_ids` before you filter: it needs the rows of
-the storeys, and of everything else that is a parent.
+`parent_id` says what a row is directly part of: a window points to its wall, the wall to its storey, the
+storey to its building. The parents are rows of the same DataFrame, so a join on `parent_id` finds them. The
+[IFC guide](guides/ifc.md#count-the-columns-per-storey) counts the columns per storey that way.
 
 ## The BIM CRS
 

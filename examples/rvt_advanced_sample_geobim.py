@@ -734,20 +734,19 @@ def _(bim, geo, geometries, pl):
         """
         to_m = bim.bim_crs(bimdf).axis_info[0].unit_conversion_factor
         levels = bimdf.select(
-            pl.col("id").alias("level_id"), bim.prop("name", "text").alias("level")
+            pl.col("id").alias("parent_id"), bim.prop("name", "text").alias("level")
         )
         slabs = (
-            bimdf.with_columns(bim.level_ids(bimdf))
-            .filter(pl.col("lightbim_kind").struct.field("role") == "slab")
-            .join(levels, on="level_id", how="left")
+            bimdf.filter(pl.col("lightbim_kind").struct.field("role") == "slab")
+            .join(levels, on="parent_id", how="left")
             .with_columns(
                 bottom=pl.col("bbox").ext.storage().struct.field("zmin"),
                 # In the plane of the model's engineering CRS, which geopolars' default refuses
                 area_m2=geo.area("footprint", distance_method="planar") * to_m**2,
             )
         )
-        lowest = slabs.sort("bottom").row(0, named=True)["level_id"]
-        slab = slabs.filter(pl.col("level_id") == lowest).sort("area_m2", descending=True).head(1)
+        lowest = slabs.sort("bottom").row(0, named=True)["parent_id"]
+        slab = slabs.filter(pl.col("parent_id") == lowest).sort("area_m2", descending=True).head(1)
         name = slab.select(bim.prop("name", "text")).item()
         return slab.drop("footprint").row(0, named=True) | {
             "name": name,

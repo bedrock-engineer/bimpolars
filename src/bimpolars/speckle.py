@@ -225,7 +225,7 @@ def read_speckle(
       element that the bundle names as its parent (the curtain wall of a mullion), else its level
       (``level-<node id>``). An element whose parent is on no level while it is on one itself
       points to that level. The levels get rows of their own (class ``LEVEL_CLASS``) with their
-      ``elevation`` among the properties. ``bimpolars.level_ids`` finds the level of every row.
+      ``elevation`` among the properties.
     - ``class``: the object's ``category``, else the Revit category the bundle has for the
       applicationId, else the object's ``speckle_type``. Categorical.
     - ``properties``: a ``polars.Map`` of the values by their dotted path in the property tree
@@ -743,8 +743,8 @@ def _parents(part_of: Mapping[str, str], level_of: Mapping[str, str]) -> dict[st
     """The parent of every element: the element it is part of, else its level.
 
     An element keeps its own level as its parent when the elements it is part of lead to none
-    (or round in a circle), so that ``bimpolars.level_ids`` finds the level of every element that
-    has one.
+    (or round in a circle), so that going up the parents reaches the level of every element
+    that has one.
     """
     parents = dict(level_of)
     for part, whole in part_of.items():
