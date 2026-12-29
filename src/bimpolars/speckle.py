@@ -241,7 +241,8 @@ def read_speckle(
       levels get rows of their own (class ``LEVEL_CLASS``) with their ``elevation``.
     - ``native_geom``: null.
     - ``mesh``: ``bimpolars.MESH_DTYPE`` in model units, faces sorted by style; ``bbox``
-      its bounds. Quads and n-gons are fan-triangulated. A style is the ``RenderMaterial`` of
+      its bounds. Quads and n-gons are fan-triangulated. Positions are rounded to 0.01 mm, so
+      that shapes the model repeats are exactly equal. A style is the ``RenderMaterial`` of
       the root's ``renderMaterialProxies`` that targets the mesh's applicationId, the
       element's, or the instance's, with its ``diffuse`` ARGB and ``opacity``. The first proxy
       that does wins when several do, which paints a layered wall, floor or ceiling (one proxy
