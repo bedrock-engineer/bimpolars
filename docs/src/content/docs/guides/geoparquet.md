@@ -41,3 +41,13 @@ footprints in its files.
 `lightbim` is a GeoParquet geometry column too, listed after `footprint` with the same CRS and
 covering: every reduction lies within its row's `bbox`. `mesh` and `native_geom` are not GeoParquet
 geometries. `mesh` carries its CRS in its own dtype, `native_geom` is in the same BIM CRS.
+
+## Properties in QGIS
+
+QGIS leaves the `properties` column out, because its reader, GDAL, doesn't read a Map as Polars writes it. DuckDB
+does. For QGIS, write one kind of object with a column per property:
+
+```python
+walls = bimdf.filter(pl.col("class") == "IfcWallStandardCase")
+bim.write_parquet(bim.unnest_properties(walls), "walls.parquet")
+```

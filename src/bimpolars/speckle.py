@@ -33,7 +33,7 @@ from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.data import fetch_bundle
 from bimpolars.frame import model_frame
 from bimpolars.mesh import UNSTYLED, SourceMesh, Style, mesh_frame, styled_mesh
-from bimpolars.properties import properties_series
+from bimpolars.properties import NAME_KEY, properties_series
 
 if TYPE_CHECKING:
     from bimpolars._bundle import bundle_model, bundle_objects
@@ -83,7 +83,8 @@ _SKIP_ON_OBJECT = frozenset({"__closure", "displayValue", "elements", "units", "
 _GEOMETRY_DATA = frozenset({"vertices", "faces", "colors", "textureCoordinates", "vertexNormals"})
 _CONSUMED_PATHS = frozenset({"name", "category", "units", "speckle_type"})
 _TEXT_PATHS = frozenset({"name", "category"})
-"""Eav paths read as text whatever their values look like: they fill the String columns."""
+"""Eav paths read as text whatever their values look like: the name is
+a text and the category fills the ``class`` column."""
 _VALUE_COLUMNS = ("value_string", "value_double", "value_boolean")
 
 _LEVEL_KIND = 5
@@ -93,6 +94,8 @@ _MATERIAL_KIND = 3
 _ON_LEVEL = 7
 """The envelope's relation from an object to its level, when ``envelope.rel_types`` is not there
 to say (ON_LEVEL)."""
+_SUBELEMENT = 3
+"""The envelope's relation from an object to an object that is part of it (SUBELEMENT)."""
 _HAS_MATERIAL = 5
 """The envelope's relation from a geometry to its material (HAS_MATERIAL)."""
 _SQLITE_CHUNK = 500
@@ -218,16 +221,19 @@ def read_speckle(
 
     - ``id``: the object's ``applicationId`` (the Revit UniqueId, for a Revit model), or its
       Speckle ``id`` when it has none.
-    - ``name``: the object's ``name``, else the bundle's.
+    - ``parent_id``: with a bundle, the ``id`` of the row the element is directly part of: the
+      element that the bundle names as its parent (the curtain wall of a mullion), else its level
+      (``level-<node id>``). An element whose parent is on no level while it is on one itself
+      points to that level. The levels get rows of their own (class ``LEVEL_CLASS``) with their
+      ``elevation``. ``bimpolars.level_ids`` finds the level of every row.
     - ``class``: the object's ``category``, else the Revit category the bundle has for the
       applicationId, else the object's ``speckle_type``. Categorical.
-    - ``properties``: a Struct of sets, each a Struct of values, as
-      ``bimpolars.properties.properties_series`` infers the dtypes. A set is a group of
-      the property tree named by its dotted path: ``properties`` holds the values directly in
-      the object's property bag (``elementId``, ``typeId``), a set such as
-      ``properties.Parameters.Instance Parameters.Dimensions`` holds a group's values
-      (``Volume``), and ``OBJECT_SET`` holds the object's own fields (``family``,
-      ``type``). The path is the bundle's eav ``path`` column: ``f"{set}.{name}"``. With a
+    - ``properties``: a ``polars.Map`` of the values by their dotted path in the property tree
+      (``bimpolars.properties.properties_series``), the bundle's eav ``path`` column:
+      ``properties.elementId`` is directly in the object's property bag,
+      ``properties.Parameters.Instance Parameters.Dimensions.Volume`` in a group of it, and
+      ``object.family`` (``OBJECT_SET``) is one of the object's own fields. ``name`` is the
+      object's ``name``, else the bundle's. With a
       bundle, the eav values (type parameters included, instance values winning) fill the
       rows the objects leave bare, such as the instances. The bundle types a value per path:
       a number (or a boolean) when every value of the path has one, as ``elementId`` does,
@@ -237,8 +243,6 @@ def read_speckle(
       case. A value keeps the unit Revit states for its parameter (the eav ``unit`` column:
       lengths in millimetres, areas in square metres, volumes in cubic metres); it is not
       scaled to the model unit.
-    - ``container``: with a bundle, the ``id`` of the row's level (``level-<node id>``); the
-      levels get rows of their own (class ``LEVEL_CLASS``) with their ``elevation``.
     - ``native_geom``: null.
     - ``mesh``: ``bimpolars.MESH_DTYPE`` in model units, faces sorted by style; ``bbox``
       its bounds. Quads and n-gons are fan-triangulated. A style is the ``RenderMaterial`` of
@@ -650,7 +654,7 @@ class _BundleInfo:
             typed = by_type.get(type_of.get(object_index, -1), [])
             self._take(app_id, own, typed)
         self.levels: list[tuple[str, str | None, float | None]] = []
-        self.level_of: dict[str, str] = {}
+        self.parent_of: dict[str, str] = {}
         self.geometry_styles: dict[int, Style] = {}
         nodes = tables.get("envelope.nodes")
         relations = tables.get("envelope.relations")
@@ -663,6 +667,7 @@ class _BundleInfo:
             level_kind = _code(kinds, "kind", "LEVEL", _LEVEL_KIND)
             has_material = _code(rel_types, "rel", "HAS_MATERIAL", _HAS_MATERIAL)
             on_level = _code(rel_types, "rel", "ON_LEVEL", _ON_LEVEL)
+            subelement = _code(rel_types, "rel", "SUBELEMENT", _SUBELEMENT)
             materials = {
                 node_id: _material_style({"name": material, "diffuse": argb, "opacity": opacity})
                 for node_id, material, argb, opacity in nodes.filter(
@@ -682,11 +687,21 @@ class _BundleInfo:
                 .iter_rows()
             ):
                 self.levels.append((f"{LEVEL_ID_PREFIX}{node_id}", level_name, elevation))
-            for object_index, node_id in (
-                relations.filter(pl.col("rel") == on_level).select("src", "dst").iter_rows()
-            ):
-                if object_index in app_ids:
-                    self.level_of[app_ids[object_index]] = f"{LEVEL_ID_PREFIX}{node_id}"
+            level_of = {
+                app_ids[object_index]: f"{LEVEL_ID_PREFIX}{node_id}"
+                for object_index, node_id in (
+                    relations.filter(pl.col("rel") == on_level).select("src", "dst").iter_rows()
+                )
+                if object_index in app_ids
+            }
+            part_of = {
+                app_ids[part]: app_ids[whole]
+                for whole, part in (
+                    relations.filter(pl.col("rel") == subelement).select("src", "dst").iter_rows()
+                )
+                if whole in app_ids and part in app_ids and app_ids[whole] != app_ids[part]
+            }
+            self.parent_of = _parents(part_of, level_of)
         # the model's text by path: the units, the placement and the file name it is read for
         # are text, which a file name such as "2024" would not stay as a number
         self.model: dict[str, str] = {}
@@ -721,6 +736,25 @@ class _BundleInfo:
             fields.setdefault(pset, {}).setdefault(key, value)
         if fields:
             self.fields[app_id] = fields
+
+
+def _parents(part_of: Mapping[str, str], level_of: Mapping[str, str]) -> dict[str, str]:
+    """The parent of every element: the element it is part of, else its level.
+
+    An element keeps its own level as its parent when the elements it is part of lead to none
+    (or round in a circle), so that ``bimpolars.level_ids`` finds the level of every element that
+    has one.
+    """
+    parents = dict(level_of)
+    for part, whole in part_of.items():
+        seen = {part}
+        above: str | None = whole
+        while above is not None and above not in level_of and above not in seen:
+            seen.add(above)
+            above = part_of.get(above)
+        if above in level_of or (above is None and part not in level_of):
+            parents[part] = whole
+    return parents
 
 
 def _code(table: pl.DataFrame | None, column: str, name: str, default: int) -> int:
@@ -793,11 +827,10 @@ def _field(path: str) -> tuple[str, str]:
 def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.DataFrame:
     """Builds the model columns: the levels, the gathered rows, the bundle's other elements."""
     ids: list[str] = []
-    names: list[str | None] = []
     classes: list[str | None] = []
-    containers: list[str | None] = []
+    parents: list[str | None] = []
     elevations: list[float | None] = []
-    fields: list[dict[str, dict[str, Any]]] = []
+    properties: list[dict[str, Any]] = []
     meshes: list[SourceMesh] = []
     positions: list[int | None] = []
     if info is not None:
@@ -806,22 +839,21 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             level_scale = _unit(info.units).conversion_factor / unit.conversion_factor
         for level_id, level_name, elevation in info.levels:
             ids.append(level_id)
-            names.append(level_name)
             classes.append(LEVEL_CLASS)
-            containers.append(None)
+            parents.append(None)
             elevations.append(None if elevation is None else float(elevation) * level_scale)
-            fields.append({})
+            properties.append({NAME_KEY: level_name})
             positions.append(None)
     for row in rows:
         ids.append(row.key)
         klass = row.klass
         row_name = row.name
         row_fields = row.fields
-        container = None
+        parent = None
         if info is not None:
             klass = klass or info.categories.get(row.key)
             row_name = row_name if row_name is not None else info.names.get(row.key)
-            container = info.level_of.get(row.key)
+            parent = info.parent_of.get(row.key)
             for pset, values in info.fields.get(row.key, {}).items():
                 target = row_fields.setdefault(pset, {})
                 for key, value in values.items():
@@ -831,11 +863,10 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
                         target[key] = value
                     else:
                         target.setdefault(key, value)
-        names.append(row_name)
         classes.append(klass or row.speckle_type)
-        containers.append(container)
+        parents.append(parent)
         elevations.append(None)
-        fields.append(row_fields)
+        properties.append({NAME_KEY: row_name, **row_fields})
         mesh = _row_mesh(row.parts)
         if mesh is None:
             positions.append(None)
@@ -849,21 +880,19 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             if app_id in present:
                 continue
             ids.append(app_id)
-            names.append(info.names.get(app_id))
             classes.append(info.categories.get(app_id))
-            containers.append(info.level_of.get(app_id))
+            parents.append(info.parent_of.get(app_id))
             elevations.append(None)
-            fields.append(dict(info.fields.get(app_id, {})))
+            properties.append({NAME_KEY: info.names.get(app_id), **info.fields.get(app_id, {})})
             positions.append(None)
     geometry = mesh_frame(meshes, unit=unit.conversion_factor)
     gather = pl.Series(positions, dtype=pl.UInt32)
     return pl.DataFrame(
         [
             pl.Series("id", ids, dtype=pl.String),
-            pl.Series("name", names, dtype=pl.String),
+            pl.Series("parent_id", parents, dtype=pl.String),
             pl.Series("class", classes, dtype=pl.Categorical),
-            properties_series(fields),
-            pl.Series("container", containers, dtype=pl.String),
+            properties_series(properties),
             pl.Series("elevation", elevations, dtype=pl.Float64),
             pl.Series("native_geom", [None] * len(ids), dtype=pl.Null),
             geometry["mesh"].gather(gather),

@@ -15,6 +15,7 @@ from bimpolars import (
     FEATURE_COLUMNS,
     LIGHTBIM_COLUMNS,
     data,
+    prop,
     read_parquet,
     simple_features,
     write_parquet,
@@ -70,7 +71,7 @@ def plane_area(geom: Any) -> float:
 
 
 def test_columns_and_dtypes() -> None:
-    column = {"id": "c", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "c", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     bimdf = simple_features(model([*SPATIAL, column]), lightbim=True)
     frame = bimdf
@@ -135,14 +136,14 @@ def test_the_principal_axes_find_an_inclined_brace() -> None:
 
 
 def test_a_wall_with_openings_gets_holes_and_parts() -> None:
-    window = {"id": "window", "class": "IfcWallStandardCase", "container": "storey"}
+    window = {"id": "window", "class": "IfcWallStandardCase", "parent_id": "storey"}
     window["mesh"] = merged(
         box(0, 0, 0, 1000, 300, 3000),
         box(2000, 0, 0, 6000, 300, 3000),
         box(1000, 0, 0, 2000, 300, 1000),
         box(1000, 0, 2000, 2000, 300, 3000),
     )
-    door = {"id": "door", "class": "IfcWallStandardCase", "container": "storey"}
+    door = {"id": "door", "class": "IfcWallStandardCase", "parent_id": "storey"}
     door["mesh"] = merged(box(0, 0, 0, 3000, 300, 3000), box(4000, 0, 0, 6000, 300, 3000))
     frame = reduce([window, door])
     assert frame["member"].to_list() == ["surface", "surface"]
@@ -162,14 +163,14 @@ def test_a_wall_with_openings_gets_holes_and_parts() -> None:
 def test_the_sweep_places_the_axis() -> None:
     profile = shapely.box(-250, -400, 250, 400)
     # The sweep says the profile's centroid is at x = 300, not at the mesh's centre x = 250
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(0, 0, 0, 500, 800, 3000)
     column["native_geom"] = [sweep(translation(300, 400, 0), profile, 3000)]
     longer = sweep(translation(300, 400, 0), profile, 4000, clipped=True)
     clipped = {**column, "id": "clipped", "native_geom": [longer]}
     # A beam extruded across its width: the profile is the side view, the depth the width
     sideways = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], dtype=float)
-    beam = {"id": "beam", "class": "IfcBeam", "container": "storey"}
+    beam = {"id": "beam", "class": "IfcBeam", "parent_id": "storey"}
     beam["mesh"] = box(0, 0, 0, 6000, 300, 400)
     beam["native_geom"] = [sweep(sideways, shapely.box(0, 0, 6000, 400), 300)]
     frame = reduce([column, clipped, beam])
@@ -184,10 +185,10 @@ def test_the_sweep_places_the_axis() -> None:
 
 
 def test_the_sweep_places_the_midplane() -> None:
-    slab = {"id": "slab", "class": "IfcSlab", "container": "storey"}
+    slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(0, 0, 0, 4000, 3000, 250)
     slab["native_geom"] = [sweep(np.eye(4), shapely.box(0, 0, 4000, 3000), 250)]
-    wall = {"id": "wall", "class": "IfcWallStandardCase", "container": "storey"}
+    wall = {"id": "wall", "class": "IfcWallStandardCase", "parent_id": "storey"}
     wall["mesh"] = box(0, 0, 0, 6000, 300, 3000)
     wall["native_geom"] = [sweep(np.eye(4), shapely.box(0, 0, 6000, 300), 3000)]
     frame = reduce([slab, wall])
@@ -203,12 +204,12 @@ def test_the_sweep_places_the_midplane() -> None:
 
 
 def test_supports_and_masses() -> None:
-    footing = {"id": "footing", "class": "IfcFooting", "container": "storey"}
+    footing = {"id": "footing", "class": "IfcFooting", "parent_id": "storey"}
     footing["mesh"] = box(0, 0, -1000, 2000, 2000, 0)
-    raft = {"id": "raft", "class": "IfcSlab", "container": "storey"}
+    raft = {"id": "raft", "class": "IfcSlab", "parent_id": "storey"}
     raft["mesh"] = box(0, 0, -800, 9000, 9000, 0)
     raft["properties"] = {"attributes": {"PredefinedType": "BASESLAB"}}
-    floor = {"id": "floor", "class": "IfcSlab", "container": "storey"}
+    floor = {"id": "floor", "class": "IfcSlab", "parent_id": "storey"}
     floor["mesh"] = box(0, 0, 0, 9000, 9000, 250)
     floor["properties"] = {"attributes": {"PredefinedType": "FLOOR"}}
     block = {"id": "block", "class": PROXY, "mesh": box(0, 0, 0, 1000, 800, 600)}
@@ -301,9 +302,9 @@ def test_the_kind_expression_wins() -> None:
 
 def test_classes_that_are_no_member_and_rows_without_a_mesh_are_null() -> None:
     assert CLASSES["IfcOpeningElement"] is None
-    opening = {"id": "opening", "class": "IfcOpeningElement", "container": "storey"}
+    opening = {"id": "opening", "class": "IfcOpeningElement", "parent_id": "storey"}
     opening["mesh"] = box(0, 0, 0, 1000, 300, 2000)
-    unmeshed = {"id": "ghost", "class": "IfcColumn", "container": "storey"}
+    unmeshed = {"id": "ghost", "class": "IfcColumn", "parent_id": "storey"}
     frame = reduce([opening, unmeshed])
     assert frame["lightbim"].null_count() == 2
     assert frame["member"].null_count() == 2 and frame["rule"].null_count() == 2
@@ -314,19 +315,18 @@ def test_classes_that_are_no_member_and_rows_without_a_mesh_are_null() -> None:
 
 
 def test_load_bearing_comes_from_the_properties_else_the_table() -> None:
-    partition = {"id": "partition", "class": "IfcWallStandardCase", "container": "storey"}
+    partition = {"id": "partition", "class": "IfcWallStandardCase", "parent_id": "storey"}
     partition["mesh"] = box(0, 0, 0, 3000, 100, 2600)
     partition["properties"] = {"Pset_WallCommon": {"LoadBearing": False}}
-    revit = {"id": "revit", "class": "Walls", "container": "storey"}
+    revit = {"id": "revit", "class": "Walls", "parent_id": "storey"}
     revit["mesh"] = box(0, 0, 0, 3000, 300, 2600)
     revit["properties"] = {
         "properties.Parameters.Instance Parameters.Structural": {"Structural": "Yes"}
     }
-    column = {"id": "column", "class": "Structural Columns", "container": "storey"}
+    column = {"id": "column", "class": "Structural Columns", "parent_id": "storey"}
     column["mesh"] = box(0, 0, 0, 400, 400, 3000)
     # An exporter's own set that disagrees: the Pset_ set wins, whatever the order of the sets
-    # in the properties Struct (the order in which the rows first give them)
-    archicad = {"id": "archicad", "class": "IfcWallStandardCase", "container": "storey"}
+    archicad = {"id": "archicad", "class": "IfcWallStandardCase", "parent_id": "storey"}
     archicad["mesh"] = box(0, 0, 0, 3000, 200, 2600)
     archicad["properties"] = {
         "ArchiCADProperties": {"LoadBearing": "No"},
@@ -350,9 +350,9 @@ def test_a_role_left_open_by_the_table_follows_the_orientation() -> None:
 
 
 def test_lightbim_is_a_geoparquet_geometry(tmp_path: Any) -> None:
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
-    slab = {"id": "slab", "class": "IfcSlab", "container": "storey"}
+    slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(-1000, -1000, 2800, 1000, 1000, 3200)
     bimdf = simple_features(model([*SPATIAL, column, slab]), lightbim=True)
     path = tmp_path / "lightbim.parquet"
@@ -376,7 +376,7 @@ def sixty5_lightbim(sixty5_structural: pl.DataFrame) -> pl.DataFrame:
 def unnested(bimdf: pl.DataFrame) -> pl.DataFrame:
     return bimdf.select(
         "id",
-        "name",
+        prop("name", "text"),
         "class",
         "bbox",
         "footprint",

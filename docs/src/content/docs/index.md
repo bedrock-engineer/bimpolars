@@ -23,12 +23,12 @@ one known coordinate reference system: the BIM CRS.
 
 <div class="frame-diagram dark:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-light.svg)
 
 </div>
 <div class="frame-diagram light:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-dark.svg)
 
 </div>
 

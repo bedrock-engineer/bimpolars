@@ -28,9 +28,7 @@ except ImportError as error:
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.frame import NATIVE_GEOM_DTYPE, model_frame
 from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, SourceMesh, Style, mesh_frame, styled_mesh
-from bimpolars.properties import ATTRIBUTES_PSET, properties_series
-
-_SPATIAL_CLASSES = ("IfcSpatialStructureElement", "IfcSpatialElement")
+from bimpolars.properties import ATTRIBUTES_PSET, NAME_KEY, properties_series
 
 _ARC_STEP = math.radians(11.25)
 """The angle between the points that sample an arc of a profile: 32 points on a circle."""
@@ -53,16 +51,16 @@ def read_ifc(
     The columns:
 
     - ``id``: the GlobalId.
-    - ``name``: the Name attribute.
+    - ``parent_id``: the ``id`` of the row it is directly part of: the assembly of a part (the stair
+      of a stair flight), the element of an opening or a port, else the spatial element it sits in,
+      a storey for most; for a spatial element, its parent in the spatial structure. Null for the
+      site and for an element that is part of nothing. ``bimpolars.level_ids`` finds the storey.
     - ``class``: the IFC class, Categorical.
-    - ``properties``: a Struct with one Struct per property or quantity set, the type's sets
-      included; see ``bimpolars.properties.properties_series`` for the dtypes. The set
-      ``ATTRIBUTES_PSET`` holds the entity's ``PredefinedType`` (resolved through its
-      type and ``ObjectType``) when it has one. A row without any set is a Struct of nulls.
-    - ``container``: the ``id`` of the spatial element the row sits in: for an element, its
-      storey (or the spatial element that contains its aggregate); for a spatial element, its
-      parent in the spatial structure. Null for the site, for an element in no container and
-      for ports, which hang off their element rather than a spatial element.
+    - ``properties``: a ``polars.Map`` of the element's property and quantity sets, the type's
+      included, by ``<set>.<name>`` (``BaseQuantities.NetVolume``); see
+      ``bimpolars.properties.properties_series``. ``name`` is the Name attribute, and
+      ``attributes.PredefinedType`` the entity's predefined type (resolved through its type and
+      ``ObjectType``) when it has one.
     - ``elevation``: on storeys, the level in model coordinates; see ``_elevations``.
     - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the ``IfcExtrudedAreaSolid``
       items of the Body representation (mapped items resolved; a difference or intersection
@@ -100,11 +98,10 @@ def read_ifc(
     shapes = _tessellate(model, threads or os.cpu_count() or 1, unit.conversion_factor)
 
     ids = [str(product.GlobalId) for product in products]
-    names = [product.Name for product in products]
     classes = [product.is_a() for product in products]
-    containers = [_container(product) for product in products]
+    parents = [_parent(product) for product in products]
     elevations = _elevations(products)
-    psets = [_psets(product) for product in products]
+    rows = [_properties(product) for product in products]
     native_geom = _native_geoms(products)
     # Rows without a shape get a null mesh and bbox. The shapes are keyed by STEP id, so two
     # products that share a GlobalId (it happens) each keep their own mesh.
@@ -113,20 +110,19 @@ def read_ifc(
     georeferenced = model.schema != "IFC2X3" and bool(model.by_type("IfcMapConversion"))
     crs = engineering_crs(_crs_name(model, source), unit=unit, datum="IFC project origin")
     # Everything is plain Python from here on: let a model this function opened go before the
-    # properties column, the widest part of a large model, is built
+    # properties column is built
     del products
     if model is not source:
         del model
-    properties = properties_series(psets)
-    del psets
+    properties = properties_series(rows)
+    del rows
 
     frame = pl.DataFrame(
         [
             pl.Series("id", ids, dtype=pl.String),
-            pl.Series("name", names, dtype=pl.String),
+            pl.Series("parent_id", parents, dtype=pl.String),
             pl.Series("class", classes, dtype=pl.Categorical),
             properties,
-            pl.Series("container", containers, dtype=pl.String),
             pl.Series("elevation", elevations, dtype=pl.Float64),
             native_geom,
             shapes["mesh"].gather(positions),
@@ -160,19 +156,15 @@ def _length_unit(model: ifcopenshell.file) -> LinearUnit:
     return LinearUnit(name, float(ifcopenshell.util.unit.calculate_unit_scale(model)))
 
 
-def _is_spatial(product: ifcopenshell.entity_instance) -> bool:
-    return any(product.is_a(ifc_class) for ifc_class in _SPATIAL_CLASSES)
-
-
-def _container(product: ifcopenshell.entity_instance) -> str | None:
-    """The GlobalId of the spatial element a product sits in."""
-    if _is_spatial(product):
-        parent = ifcopenshell.util.element.get_aggregate(product)
-        if parent is not None and parent.is_a("IfcProduct"):
-            return str(parent.GlobalId)
-        return None
-    container = ifcopenshell.util.element.get_container(product, should_get_direct=False)
-    return None if container is None else str(container.GlobalId)
+def _parent(product: ifcopenshell.entity_instance) -> str | None:
+    """The GlobalId of the product that a product is directly part of."""
+    parent = ifcopenshell.util.element.get_parent(product)
+    if parent is not None and parent.is_a("IfcOpeningElement"):
+        # a window that only fills an opening is part of the wall, so that a frame without its
+        # openings keeps every parent
+        parent = ifcopenshell.util.element.get_voided_element(parent) or parent
+    # the site's parent is the IfcProject, which is no product and has no row
+    return str(parent.GlobalId) if parent is not None and parent.is_a("IfcProduct") else None
 
 
 def _elevations(products: Sequence[ifcopenshell.entity_instance]) -> list[float | None]:
@@ -193,22 +185,23 @@ def _elevations(products: Sequence[ifcopenshell.entity_instance]) -> list[float 
     return [placed.get(product.id()) for product in products]
 
 
-def _psets(product: ifcopenshell.entity_instance) -> dict[str, dict[str, Any]]:
-    """The product's property and quantity sets, its type's included, without the set ids.
+def _properties(product: ifcopenshell.entity_instance) -> dict[str, Any]:
+    """The product's name and its property and quantity sets, its type's included.
 
     The set ``ATTRIBUTES_PSET`` carries the predefined type, which is an attribute rather
     than a property but names the structural kind of a slab (``BASESLAB``), a footing
     (``PILE_CAP``) or a member (``BRACE``).
     """
     psets = ifcopenshell.util.element.get_psets(product)
-    sets = {
+    properties: dict[str, Any] = {NAME_KEY: product.Name}
+    properties |= {
         name: {key: value for key, value in values.items() if key != "id"}
         for name, values in psets.items()
     }
     predefined_type = ifcopenshell.util.element.get_predefined_type(product)
     if predefined_type:
-        sets[ATTRIBUTES_PSET] = {"PredefinedType": str(predefined_type)}
-    return sets
+        properties[ATTRIBUTES_PSET] = {"PredefinedType": str(predefined_type)}
+    return properties
 
 
 def _native_geoms(products: Sequence[ifcopenshell.entity_instance]) -> pl.Series:

@@ -14,6 +14,7 @@ from bimpolars import (
     Mesh,
     bim_crs,
     engineering_crs,
+    properties_series,
     read_parquet,
     set_crs,
     write_parquet,
@@ -41,14 +42,9 @@ def small() -> pl.DataFrame:
     frame = pl.DataFrame(
         [
             pl.Series("id", ["storey", "slab"]),
-            pl.Series("name", ["Level 0", None]),
+            pl.Series("parent_id", [None, "storey"]),
             pl.Series("class", ["IfcBuildingStorey", "IfcSlab"], dtype=pl.Categorical),
-            pl.Series(
-                "properties",
-                [None, {"Pset_SlabCommon": {"LoadBearing": True}}],
-                dtype=pl.Struct({"Pset_SlabCommon": pl.Struct({"LoadBearing": pl.Boolean})}),
-            ),
-            pl.Series("container", [None, "storey"]),
+            properties_series([{"name": "Level 0"}, {"Pset_SlabCommon": {"LoadBearing": True}}]),
             pl.Series("elevation", [0.0, None]),
             pl.Series("native_geom", [None, None], dtype=pl.Null),
             geometry["mesh"],
@@ -171,10 +167,31 @@ def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:
     assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bimpolars.mesh"
 
 
+def layout_4_columns(frame: pl.DataFrame) -> pl.DataFrame:
+    """The small frame with the columns bimpolars wrote up to layout 4: ``name`` a column,
+    ``properties`` a Struct per property set and ``container`` for the storey."""
+    pset = pl.Struct({"Pset_SlabCommon": pl.Struct({"LoadBearing": pl.Boolean})})
+    return frame.with_columns(
+        pl.Series("name", ["Level 0", None]),
+        pl.Series("properties", [None, {"Pset_SlabCommon": {"LoadBearing": True}}], dtype=pset),
+    ).rename({"parent_id": "container"})
+
+
+@pytest.mark.parametrize("metadata", [{METADATA_KEY: json.dumps({"version": 4})}, None])
+def test_the_columns_of_layout_4_become_those_of_5(
+    small: pl.DataFrame, tmp_path, metadata: dict[str, str] | None
+) -> None:
+    path = tmp_path / "version4.parquet"
+    layout_4_columns(small).write_parquet(path, metadata=metadata)
+    back = read_parquet(path)
+    assert back.schema == small.schema
+    assert back.equals(small)
+
+
 def test_a_bim_crs_column_of_layout_2_becomes_the_label(small: pl.DataFrame, tmp_path) -> None:
     """Before geopolars the CRS was a Categorical bim_crs column after bbox (#42)."""
     text = pl.lit(crs_text(bim_projjson(small))).cast(pl.Categorical)
-    layout2 = as_wkb(small).with_columns(text.alias(CRS_COLUMN))
+    layout2 = as_wkb(layout_4_columns(small)).with_columns(text.alias(CRS_COLUMN))
     path = tmp_path / "version2.parquet"
     layout2.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": 2})})
     assert read_parquet(path).equals(small)
@@ -193,7 +210,7 @@ def test_parquet_round_trip_through_a_path(small: pl.DataFrame, tmp_path) -> Non
     assert back.schema == small.schema
     metadata = json.loads(pl.read_parquet_metadata(path)[METADATA_KEY])
     # the mesh's CRS is repeated the way GeoParquet 1.1 writes a column's
-    assert metadata == {"version": 4, "columns": {"mesh": {"crs": bim_projjson(small)}}}
+    assert metadata == {"version": 5, "columns": {"mesh": {"crs": bim_projjson(small)}}}
 
 
 def test_parquet_round_trip_through_a_buffer(small: pl.DataFrame) -> None:
@@ -206,7 +223,7 @@ def test_parquet_round_trip_through_a_buffer(small: pl.DataFrame) -> None:
 def test_parquet_of_layout_version_1_gets_the_label(small: pl.DataFrame, tmp_path) -> None:
     path = tmp_path / "version1.parquet"
     metadata = {METADATA_KEY: json.dumps({"version": 1, "crs": bim_projjson(small)})}
-    as_wkb(small).write_parquet(path, metadata=metadata)
+    as_wkb(layout_4_columns(small)).write_parquet(path, metadata=metadata)
     assert read_parquet(path).equals(small)
 
 
@@ -225,8 +242,8 @@ def test_parquet_without_a_crs_is_refused(small: pl.DataFrame, tmp_path) -> None
 
 def test_parquet_of_another_layout_version_is_refused(small: pl.DataFrame, tmp_path) -> None:
     path = tmp_path / "future.parquet"
-    small.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": 5})})
-    with pytest.raises(ValueError, match="layout version 5"):
+    small.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": 6})})
+    with pytest.raises(ValueError, match="layout version 6"):
         read_parquet(path)
 
 
@@ -235,14 +252,16 @@ def test_write_parquet_keeps_the_callers_metadata(small: pl.DataFrame, tmp_path)
     write_parquet(small, path, metadata={"source": "test"})
     metadata = pl.read_parquet_metadata(path)
     assert metadata["source"] == "test"
-    assert json.loads(metadata[METADATA_KEY])["version"] == 4
+    assert json.loads(metadata[METADATA_KEY])["version"] == 5
     assert read_parquet(path).equals(small)
 
 
 def test_parquet_of_layout_3_gets_a_mesh(small: pl.DataFrame, tmp_path) -> None:
     """Up to layout 3 the mesh was flat vertices, faces and styles in the BIM CRS (#62)."""
     path = tmp_path / "version3.parquet"
-    layout3 = small.with_columns(pl.Series("mesh", [None, SLAB], dtype=LAYOUT_3_MESH_DTYPE))
+    layout3 = layout_4_columns(small).with_columns(
+        pl.Series("mesh", [None, SLAB], dtype=LAYOUT_3_MESH_DTYPE)
+    )
     layout3.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": 3})})
     back = read_parquet(path)
     assert back.schema == small.schema

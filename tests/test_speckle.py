@@ -20,10 +20,13 @@ from bimpolars import (
     MESH_DTYPE,
     Mesh,
     data,
+    level_ids,
+    prop,
     read_ifc,
     read_parquet,
     read_speckle,
     simple_features,
+    unnest_properties,
     version_objects,
     write_parquet,
 )
@@ -31,6 +34,7 @@ from bimpolars.crs import as_linear_unit
 from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.geometry import geometries
 from bimpolars.mesh import mesh_arrays
+from bimpolars.properties import property_rows
 from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET
 from tests.speckle_helpers import INSTANCE_TYPE, faces_by_row, own_geometry_and_placements
 from tests.synthetic import materials, run_without, style_faces
@@ -93,9 +97,14 @@ def ifc(ifc_objects: list[dict]) -> pl.DataFrame:
 
 
 def values(bimdf: pl.DataFrame, pset: str, key: str) -> pl.Series:
-    """The non-null values of one property."""
-    field = pl.col("properties").struct.field(pset).struct.field(key)
-    return bimdf.select(field).to_series().drop_nulls()
+    """The values of one property, in the dtype that fits all of them."""
+    name = f"{pset}.{key}"
+    return unnest_properties(bimdf, [name])[name].drop_nulls()
+
+
+def names(bimdf: pl.DataFrame) -> pl.Series:
+    """The name of every row."""
+    return bimdf.select(prop("name", "text")).to_series()
 
 
 def extent(frame: pl.DataFrame) -> np.ndarray:
@@ -206,8 +215,8 @@ def test_arch_rows_and_instances(arch: pl.DataFrame, arch_bare: pl.DataFrame) ->
     with_category = frame.filter(pl.col("id").is_in(instances.implode()))
     assert len(with_category) == 5365
     assert with_category["class"].is_in([INSTANCE_TYPE]).sum() == 0
-    assert frame["name"].null_count() == 0
-    assert arch_bare["name"].null_count() == 5365
+    assert names(frame).null_count() == 0
+    assert names(arch_bare).null_count() == 5365
 
 
 def test_placements_fold_into_their_element(arch: pl.DataFrame, arch_objects: list[dict]) -> None:
@@ -259,7 +268,7 @@ def test_own_geometry_and_placements(
     assert len(walls) == 8
     assert all(both[base] == [1] for base in walls)
     rows = arch.filter(pl.col("id").is_in(walls))
-    assert set(rows["name"]) == {"Walls - Parapet Wall"}
+    assert set(names(rows)) == {"Walls - Parapet Wall"}
     without = read_speckle(
         [
             obj
@@ -305,11 +314,11 @@ def test_meshes_and_styles(arch: pl.DataFrame) -> None:
     assert rgba.min() >= 0 and rgba.max() <= 1
 
 
-def test_levels_and_containers(arch: pl.DataFrame) -> None:
+def test_levels_and_parents(arch: pl.DataFrame) -> None:
     frame = arch
     levels = frame.filter(pl.col("class") == LEVEL_CLASS)
     assert levels["id"].to_list() == ["level-3", "level-71", "level-72", "level-84", "level-785"]
-    assert levels["name"].to_list() == [
+    assert names(levels).to_list() == [
         "01 - Entry Level",
         "02 - Floor",
         "03 - Floor",
@@ -318,11 +327,16 @@ def test_levels_and_containers(arch: pl.DataFrame) -> None:
     ]
     assert levels["elevation"].to_list() == pytest.approx([0.0, 3800.0, 7600.0, 11400.0, 12000.0])
     assert levels["mesh"].null_count() == 5
-    assert levels["container"].null_count() == 5
+    assert levels["parent_id"].null_count() == 5
     elements = frame.filter(pl.col("class") != LEVEL_CLASS)
     # three topographies, two slab edges, two masses, a beam and the bundle-only beam system
-    assert elements["container"].null_count() == 9
-    assert set(elements["container"].drop_nulls()) <= set(levels["id"])
+    level_of = frame.with_columns(level_ids(frame)).filter(pl.col("class") != LEVEL_CLASS)
+    assert level_of["level_id"].null_count() == 9
+    assert set(level_of["level_id"].drop_nulls()) <= set(levels["id"])
+    # the parts of a curtain wall point to the wall, and the wall to its level
+    mullions = elements.filter(pl.col("class") == "Curtain Wall Mullions")
+    parents = frame.filter(pl.col("id").is_in(mullions["parent_id"].unique().implode()))
+    assert "Walls" in parents["class"].unique()
     assert elements["elevation"].null_count() == len(elements)
     features = simple_features(arch)
     at_level = features.filter(pl.col("footprint_ref").str.starts_with("level-"))
@@ -332,23 +346,15 @@ def test_levels_and_containers(arch: pl.DataFrame) -> None:
 
 def test_properties(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
     frame = arch
-    psets = frame.schema["properties"].to_schema()
-    assert len(psets) == 102
-    assert sum(len(pset.to_schema()) for pset in psets.values()) == 656
-    assert psets[OBJECT_SET].to_schema() == {"family": pl.String, "type": pl.String}
+    keys = property_rows(frame["properties"])["key"].unique().cast(pl.String)
+    assert len(keys) == 656 + 1  # and the name
     # the eav gives elementId as a double (130846.0), as specklepy's to_base does
-    assert psets["properties"].to_schema()["elementId"] == pl.Float64
-    assert psets["properties"].to_schema()["builtInCategory"] == pl.String
-    dimensions = psets["properties.Parameters.Instance Parameters.Dimensions"].to_schema()
-    assert dimensions["Volume"] == pl.Float64
+    assert values(frame, "properties", "elementId").dtype == pl.Float64
+    assert values(frame, "properties", "builtInCategory").dtype == pl.String
     walls = frame.filter(pl.col("class") == "Walls").select(
-        family=pl.col("properties").struct.field(OBJECT_SET).struct.field("family"),
-        volume=pl.col("properties")
-        .struct.field("properties.Parameters.Instance Parameters.Dimensions")
-        .struct.field("Volume"),
-        width=pl.col("properties")
-        .struct.field("properties.Parameters.Type Parameters.Construction")
-        .struct.field("Width"),
+        family=prop(f"{OBJECT_SET}.family", "text"),
+        volume=prop("properties.Parameters.Instance Parameters.Dimensions.Volume", "number"),
+        width=prop("properties.Parameters.Type Parameters.Construction.Width", "number"),
     )
     assert walls["family"].null_count() == 0
     assert set(walls["family"]) == {"Basic Wall", "Curtain Wall"}
@@ -356,10 +362,8 @@ def test_properties(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
     assert walls["volume"].min() > 0
     assert walls["width"].null_count() < len(walls)  # type parameters join through the type
     # the instances carry parameters only through the bundle
-    bare = arch_bare.schema["properties"].to_schema()
-    assert len(bare) == 50
-    assert sum(len(pset.to_schema()) for pset in bare.values()) == 288
-    assert frame["properties"].estimated_size() < 25_000_000  # 19.1 MB
+    bare = property_rows(arch_bare["properties"])["key"].unique()
+    assert len(bare) == 288 + 1
 
 
 def test_text_that_reads_as_a_number_stays_text(
@@ -384,16 +388,13 @@ def test_text_that_reads_as_a_number_stays_text(
     assert not marks.str.contains(r"\.").any()
     # elementId is a number on every element
     for bimdf in (arch, mep):
-        assert (
-            bimdf.schema["properties"].to_schema()["properties"].to_schema()["elementId"]
-            == pl.Float64
-        )
+        assert values(bimdf, "properties", "elementId").dtype == pl.Float64
     # ifc: eight of the 5569 elements are named by a number (the others like
     # "Rectangular Mullion:50 x 150mm:186447"), which made the String name column raise
     frame = ifc
     assert len(frame) == 5574  # 5569 elements + 5 levels
-    assert frame["name"].null_count() == 0
-    numbered = sorted(frame.filter(pl.col("name").str.contains(r"^\d+$"))["name"])
+    assert names(frame).null_count() == 0
+    numbered = sorted(names(frame.filter(prop("name", "text").str.contains(r"^\d+$"))))
     assert numbered == [str(number) for number in range(192_754, 192_762)]
     assert set(numbered) <= set(values(ifc, "properties.Attributes", "Name"))
 
@@ -423,7 +424,7 @@ def test_extent_agrees_with_the_ifc_export(arch: pl.DataFrame) -> None:
     with_guid = arch.select(
         "id",
         "bbox",
-        guid=pl.col("properties").struct.field(IFC_GUID_SET).struct.field("IfcGUID"),
+        guid=prop(f"{IFC_GUID_SET}.IfcGUID", "text"),
     ).filter(pl.col("bbox").is_not_null() & pl.col("guid").is_not_null())
     matched = with_guid.join(
         ifc.select(guid=pl.col("id"), ifc_bbox=pl.col("bbox")).filter(
@@ -462,7 +463,7 @@ def test_structural(structural: pl.DataFrame) -> None:
         "Structural Area Reinforcement": 1,
         "Structural Path Reinforcement": 1,
     }
-    assert meshless["container"].null_count() == 17  # none of them is on a level
+    assert meshless["parent_id"].null_count() == 17  # none of them is on a level
     counts = dict(frame["class"].value_counts().iter_rows())
     assert counts["Structural Framing"] == 397
     assert counts["Structural Foundations"] == 294
@@ -514,7 +515,7 @@ def test_mep(mep: pl.DataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
     assert failed == []
     assert features["footprint"].null_count() == frame["mesh"].null_count()
     stair = features.filter(pl.col("id") == MEP_STAIR)
-    assert stair["name"].to_list() == ["Stairs - Massiv - Stufen Naturstein"]
+    assert names(stair).to_list() == ["Stairs - Massiv - Stufen Naturstein"]
     assert faces_by_row(stair) == {MEP_STAIR: 720}
     outline = geometries(stair["footprint"])[0]
     assert (

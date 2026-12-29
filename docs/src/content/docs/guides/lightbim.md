@@ -9,7 +9,7 @@ does, next to its footprint:
 ```python
 bimdf = bim.simple_features(bim.read_ifc("sixty5.ifc"), lightbim=True)
 bimdf.select(
-    "name",
+    bim.prop("name", "text"),
     pl.col("lightbim_kind").struct.unnest(),  # member, role, load_bearing
     pl.col("lightbim_qa").struct.unnest(),  # rule, source, deviation
 )
@@ -34,8 +34,7 @@ bimdf.select(
   `LoadBearing` of a `Pset_` set (`Pset_WallCommon`), else of any other set, else the Revit
   `Structural` parameter, else the table. Openings, spaces and reinforcement are no members:
   their columns are null, as they are for rows without a mesh. The class table and
-  `load_bearing` read `properties`: keep its sets `attributes` and `Pset_*Common` (or Revit's
-  `Structural`) when you slim a large frame, since without `attributes` a base slab is a floor.
+  `load_bearing` read `properties`: without that column a base slab is a floor.
 - `lightbim_qa`: `{rule, source, deviation}`. `rule` says what decided the member (`kind`,
   `class` or `shape`), `source` what placed the axis or plane (`extrusion` from `native_geom`,
   `extrusion, cuts ignored` when the IFC clipped the sweep, or `mesh` from the box around it),

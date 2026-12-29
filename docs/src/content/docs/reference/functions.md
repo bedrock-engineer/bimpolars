@@ -17,16 +17,16 @@ read_ifc(source, *, threads=None)
 Reads every product of an IFC into a DataFrame,
 tessellated by ifcopenshell in the model's own coordinates and length unit. The columns:
 
-- `id`, `name`, `class` (Categorical IFC class). Every `IfcProduct` is a row, openings
+- `id`, `class` (Categorical IFC class). Every `IfcProduct` is a row, openings
   included: an `IfcOpeningElement` row carries the solid mesh of the void it cuts, so filter
   `class != "IfcOpeningElement"` before outlining or rendering elements.
-- `properties`: a Struct of property and quantity sets (the type's included), each a Struct
-  of values. A property whose type differs between rows becomes a String. The set
-  `attributes` holds the entity's `PredefinedType` (its type's, or `ObjectType` when it is
+- `properties` (`PROPERTIES_DTYPE`): the element's `name`, and its property and quantity sets
+  (the type's included), as a Map with keys such as `Pset_WallCommon.LoadBearing`. Read it with
+  [`prop`](#prop) and [`unnest_properties`](#unnest_properties). The set `attributes` holds the entity's `PredefinedType` (its type's, or `ObjectType` when it is
   USERDEFINED), which tells a base slab from a floor.
-- `container`: the `id` of the spatial element the row sits in (the storey for most
-  elements, the building for a storey; null for the site, for elements in no container and
-  for ports); `elevation`: the storey's level in model coordinates.
+- `parent_id`: the `id` of the row this one is directly part of: the storey for most elements,
+  the stair for a flight, the wall for an opening and the window in it, the building for a storey,
+  the element for its ports. Null for the site and for elements that are in nothing; `elevation`: the storey's level in model coordinates.
 - `native_geom` (`NATIVE_GEOM_DTYPE`): the extruded solids (`IfcExtrudedAreaSolid`) of the
   body, mapped items resolved and both operands of a union kept, as a list of sweeps:
   `placement` (a row-major 4x4 matrix from the sweep's coordinates to the BIM CRS),
@@ -121,8 +121,9 @@ read_parquet(source)
 ```
 
 Reads a file that `write_parquet` or Polars wrote, CRS included. The
-`bimpolars` key of the Parquet file metadata holds the layout version, 4, and repeats the CRS of the
-`mesh` column for readers that skip Arrow extension types. Files of version 3 (the mesh as vertices,
+`bimpolars` key of the Parquet file metadata holds the layout version, 5, and repeats the CRS of the
+`mesh` column for readers that skip Arrow extension types. Files of version 4 (`name` and `container` columns, `properties` as a
+Struct), 3 (the mesh as vertices,
 faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
 
 ### properties_series
@@ -131,9 +132,40 @@ faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read
 properties_series(rows)
 ```
 
-The Struct column of property sets that `read_ifc` and
-`read_speckle` use, with the dtype per property inferred across rows, for any reader with
-named sets of values.
+The `properties` column (`PROPERTIES_DTYPE`) from one dictionary per row, for a BIM DataFrame you build
+yourself or for a reader of your own. Nested dictionaries become dotted keys: `{"Pset_WallCommon": {"LoadBearing":
+True}}` gives `Pset_WallCommon.LoadBearing`. Every value is stored as a number, a boolean or text, a list as
+JSON text.
+
+### prop
+
+```python
+prop(name, kind)
+```
+
+An expression for one property of every row, named after the property: `bim.prop("BaseQuantities.NetVolume",
+"number")`. The `kind` is `"number"`, `"boolean"` or `"text"`. A row without the property, or with a value of
+another kind, gives null.
+
+### unnest_properties
+
+```python
+unnest_properties(bimdf, names=None)
+```
+
+Replaces the `properties` column by one typed column per property: all properties the rows have, or only
+`names`. A property that has values of different kinds becomes text. Filter first: a whole model can have tens
+of thousands of different properties.
+
+### level_ids
+
+```python
+level_ids(bimdf)
+```
+
+The `id` of the level each row is on, as a Series `level_id`: the nearest row with an `elevation`, looking from
+the row itself up through `parent_id`. Null for a row that is on no level. Raises when a `parent_id` isn't in the
+frame.
 
 ## Footprints and LightBIM
 
@@ -155,11 +187,10 @@ with a mesh, in two columns, and with `lightbim=True` the three columns of
   Every mesh is outlined, an `IfcOpeningElement`'s void included: filter openings out first
   for a plan of the elements.
 - `footprint_ref`: the `id` of the row whose level the footprint lies at: the row's
-  `container` when that has an `elevation` (the storey, for most elements), else the row
-  itself at the lowest z of its mesh.
+  level ([`level_ids`](#level_ids)) when it has one, else the row itself at the lowest z of its mesh.
 
-Every row's `container` must be in the frame: filter the elements, but keep the spatial
-rows, or `simple_features` raises. For shapely, decode the column with
+Every row's `parent_id` must be in the frame: filter the elements, but keep the rows that
+others are part of, or `simple_features` raises. For shapely, decode the column with
 `bimpolars.geometry.geometries(bimdf["footprint"])`.
 
 ### lightbim_features

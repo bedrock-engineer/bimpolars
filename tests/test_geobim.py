@@ -173,7 +173,7 @@ COLUMN_FOOTPRINT = shapely.Polygon(
 
 def plain_column_model() -> pl.DataFrame:
     """A 500 x 800 x 2800 mm column on the storey of SPATIAL, in a plain EngineeringCRS."""
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     return model([*SPATIAL, column])
 
@@ -580,9 +580,9 @@ def test_a_non_affine_target_drops_native_geom() -> None:
 
 def two_columns_model(beam: float | None = None) -> pl.DataFrame:
     """The column model with a second column 100 m to the east, or a beam ``beam`` mm long."""
-    rows = [{"id": "west", "class": "IfcColumn", "container": "storey"}]
+    rows = [{"id": "west", "class": "IfcColumn", "parent_id": "storey"}]
     rows[0]["mesh"] = box(10, 20, 3200, 510, 820, 6000)
-    rows.append({"id": "east", "class": "IfcColumn", "container": "storey"})
+    rows.append({"id": "east", "class": "IfcColumn", "parent_id": "storey"})
     rows[1]["mesh"] = box(100_010, 20, 3200, 100_510, 820, 6000)
     if beam is not None:
         rows[1]["mesh"] = box(10, 20, 6000, 10 + beam, 520, 6400)
@@ -725,7 +725,7 @@ def test_linearized_site_to_ecef() -> None:
 def test_a_site_in_millimetres_and_one_in_metres_land_on_the_same_spot() -> None:
     """PROJ orders the vertical conversion of a derived CRS after a 3D Helmert, which then
     reads millimetres as metres; to_crs goes through the base CRS instead."""
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 50_000)
     in_mm = set_crs(model([*SPATIAL, column]), SIXTY5.crs())
     column["mesh"] = box(0.01, 0.02, 3.2, 0.51, 0.82, 50.0)

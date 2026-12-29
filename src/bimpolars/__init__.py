@@ -44,8 +44,14 @@ from bimpolars.geobim import (
 )
 from bimpolars.gltf import element_meshes_glb, triangles_glb
 from bimpolars.lightbim import LIGHTBIM_COLUMNS
-from bimpolars.properties import properties_series
+from bimpolars.properties import (
+    PROPERTIES_DTYPE,
+    prop,
+    properties_series,
+    unnest_properties,
+)
 from bimpolars.speckle import read_speckle, version_objects
+from bimpolars.tree import level_ids
 
 if TYPE_CHECKING:
     from bimpolars.ifc import read_ifc
@@ -62,6 +68,7 @@ __all__ = [
     "MESH_DTYPE",
     "NATIVE_GEOM_DTYPE",
     "PRIMITIVE_DTYPE",
+    "PROPERTIES_DTYPE",
     "SWEEP_DTYPE",
     "CRSLike",
     "LinearUnit",
@@ -73,8 +80,10 @@ __all__ = [
     "element_meshes_glb",
     "engineering_crs",
     "georeferenced_bim_crs",
+    "level_ids",
     "linearized_site_to_ecef",
     "plan_outline",
+    "prop",
     "properties_series",
     "read_ifc",
     "read_parquet",
@@ -83,6 +92,7 @@ __all__ = [
     "simple_features",
     "to_crs",
     "triangles_glb",
+    "unnest_properties",
     "version_objects",
     "with_geog",
     "write_parquet",

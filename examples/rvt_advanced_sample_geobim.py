@@ -653,18 +653,11 @@ def _(bim, geo, geometries, pl):
         """
         bimdf = bim.read_speckle(objects, bundle)
         # Speckle's IFC converter leaves category empty, so take the class from the IFC entity
-        ifc_type = pl.col("properties").struct.field("object").struct.field("ifcType")
-        if (
-            "ifcType"
-            in bimdf.lazy()
-            .select(pl.col("properties").struct.field("object").struct.unnest())
-            .collect_schema()
-        ):
-            bimdf = bimdf.with_columns(
-                pl.coalesce(ifc_type, pl.col("class").cast(pl.String))
-                .cast(pl.Categorical)
-                .alias("class")
-            )
+        bimdf = bimdf.with_columns(
+            pl.coalesce(bim.prop("object.ifcType", "text"), pl.col("class").cast(pl.String))
+            .cast(pl.Categorical)
+            .alias("class")
+        )
         return bim.simple_features(bimdf, lightbim=True)
 
     def ground_slab(bimdf) -> dict:
@@ -679,7 +672,7 @@ def _(bim, geo, geometries, pl):
         """
         to_m = bim.bim_crs(bimdf).axis_info[0].unit_conversion_factor
         levels = bimdf.filter(pl.col("elevation").is_not_null()).select(
-            pl.col("id").alias("footprint_ref"), pl.col("name").alias("level")
+            pl.col("id").alias("footprint_ref"), bim.prop("name", "text").alias("level")
         )
         slabs = (
             bimdf.filter(pl.col("lightbim_kind").struct.field("role") == "slab")
@@ -694,8 +687,10 @@ def _(bim, geo, geometries, pl):
         slab = (
             slabs.filter(pl.col("footprint_ref") == lowest).sort("area_m2", descending=True).head(1)
         )
+        name = slab.select(bim.prop("name", "text")).item()
         return slab.drop("footprint").row(0, named=True) | {
-            "footprint": geometries(slab["footprint"])[0]
+            "name": name,
+            "footprint": geometries(slab["footprint"])[0],
         }
 
     return ground_slab, read_version

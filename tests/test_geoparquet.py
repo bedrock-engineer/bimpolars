@@ -26,9 +26,9 @@ from tests.synthetic import SPATIAL, box, model
 
 @pytest.fixture
 def small() -> pl.DataFrame:
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
-    slab = {"id": "slab", "class": "IfcSlab", "container": "storey"}
+    slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(-1000, -1000, 2800, 1000, 1000, 3200)
     return simple_features(model([*SPATIAL, column, slab]))
 
@@ -184,7 +184,7 @@ def test_write_parquet_writes_geoparquet(small: pl.DataFrame, tmp_path: Path) ->
     metadata = pl.read_parquet_metadata(path)
     assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small)
     assert json.loads(metadata[METADATA_KEY]) == {
-        "version": 4,
+        "version": 5,
         "columns": {"mesh": {"crs": bim_projjson(small)}},
     }
     back = read_parquet(path)

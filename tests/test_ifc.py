@@ -12,13 +12,16 @@ from bimpolars import (
     NATIVE_GEOM_DTYPE,
     Mesh,
     data,
+    level_ids,
+    prop,
     read_ifc,
     read_parquet,
+    unnest_properties,
     write_parquet,
 )
 from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.mesh import UNSTYLED_RGBA, mesh_arrays
-from bimpolars.properties import ATTRIBUTES_PSET
+from bimpolars.properties import ATTRIBUTES_PSET, PROPERTIES_DTYPE, property_rows
 from tests.synthetic import materials, mesh_rows, style_faces
 
 SPATIAL = ["IfcSite", "IfcBuilding", "IfcBuildingStorey"]
@@ -134,17 +137,22 @@ def test_model_extent_is_in_millimetres(sixty5_structural: pl.DataFrame) -> None
     assert bbox[3] == pytest.approx(56640.0)
 
 
-def test_container_points_at_the_spatial_structure(sixty5_structural: pl.DataFrame) -> None:
+def test_parent_id_follows_the_spatial_structure(sixty5_structural: pl.DataFrame) -> None:
     frame = sixty5_structural
     by_class = {c: frame.filter(pl.col("class") == c) for c in SPATIAL}
     site, building = by_class["IfcSite"], by_class["IfcBuilding"]
     storeys = by_class["IfcBuildingStorey"]
-    assert site["container"].to_list() == [None]
-    assert building["container"].to_list() == [site["id"][0]]
-    assert storeys["container"].unique().to_list() == [building["id"][0]]
+    assert site["parent_id"].to_list() == [None]
+    assert building["parent_id"].to_list() == [site["id"][0]]
+    assert storeys["parent_id"].unique().to_list() == [building["id"][0]]
     others = frame.filter(~pl.col("class").is_in(SPATIAL))
-    assert others["container"].null_count() == 0
-    assert set(others["container"]) <= set(storeys["id"])
+    assert others["parent_id"].null_count() == 0
+    openings = pl.col("class") == "IfcOpeningElement"
+    assert set(others.filter(~openings)["parent_id"]) <= set(storeys["id"])
+    # an opening is part of the element it is cut from
+    assert set(others.filter(openings)["parent_id"]).isdisjoint(storeys["id"])
+    levels = frame.with_columns(level_ids(frame)).filter(~pl.col("class").is_in(SPATIAL))
+    assert set(levels["level_id"]) <= set(storeys["id"])
 
 
 def test_elevation_on_storeys(sixty5_structural: pl.DataFrame) -> None:
@@ -157,25 +165,24 @@ def test_elevation_on_storeys(sixty5_structural: pl.DataFrame) -> None:
 
 def test_properties(sixty5_structural: pl.DataFrame) -> None:
     frame = sixty5_structural
-    dtype = frame.schema["properties"]
-    assert isinstance(dtype, pl.Struct)
-    psets = {field.name: field.dtype for field in dtype.fields}
-    assert isinstance(psets["Pset_ColumnCommon"], pl.Struct)
-    assert psets["Pset_ColumnCommon"].to_schema()["LoadBearing"] == pl.Boolean
-    assert psets["BaseQuantities"].to_schema()["GrossVolume"] == pl.Float64
-    # IfcLogical gives True, False or "UNKNOWN": a type that differs between rows is a String
-    assert psets["Pset_BuildingStoreyCommon"].to_schema()["AboveGround"] == pl.String
+    assert frame.schema["properties"] == PROPERTIES_DTYPE
     columns = frame.filter(pl.col("class") == "IfcColumn").select(
-        load_bearing=pl.col("properties")
-        .struct.field("Pset_ColumnCommon")
-        .struct.field("LoadBearing"),
-        volume=pl.col("properties").struct.field("BaseQuantities").struct.field("GrossVolume"),
+        load_bearing=prop("Pset_ColumnCommon.LoadBearing", "boolean"),
+        volume=prop("BaseQuantities.GrossVolume", "number"),
     )
     assert columns["load_bearing"].all()
     assert columns["volume"].min() > 0
+    # IfcLogical gives True, False or "UNKNOWN", which is a text
+    storeys = frame.filter(pl.col("class") == "IfcBuildingStorey")
+    above_ground = "Pset_BuildingStoreyCommon.AboveGround"
+    assert storeys.select(prop(above_ground, "text")).to_series().drop_nulls().unique().to_list()
+    # a row holds what it has: the site only its name
     site = frame.filter(pl.col("class") == "IfcSite")
-    assert site["properties"].null_count() == 0
-    assert all(value is None for value in site["properties"][0].values())
+    assert set(site["properties"][0]) <= {"name"}
+    walls = unnest_properties(frame.filter(pl.col("class") == "IfcWallStandardCase"))
+    assert walls.schema["name"] == pl.String
+    assert walls.schema["BaseQuantities.GrossVolume"] == pl.Float64
+    assert "properties" not in walls.columns
 
 
 def test_crs_is_a_plain_engineering_crs_in_millimetres(sixty5_structural: pl.DataFrame) -> None:
@@ -271,9 +278,7 @@ def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: pl.DataFrame) 
 
 def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: pl.DataFrame) -> None:
     frame = sixty5_structural
-    attributes = frame["properties"].struct.field(ATTRIBUTES_PSET)
-    assert attributes.dtype == pl.Struct({"PredefinedType": pl.String})
-    predefined = frame.select("class", t=attributes.struct.field("PredefinedType"))
+    predefined = frame.select("class", t=prop(f"{ATTRIBUTES_PSET}.PredefinedType", "text"))
     counts = {tuple(key): n for *key, n in predefined.group_by("class", "t").len().iter_rows()}
     assert counts[("IfcSlab", "BASESLAB")] == 21
     assert counts[("IfcSlab", "FLOOR")] == 49
@@ -286,12 +291,9 @@ def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: pl.Data
 
 @pytest.mark.slow
 def test_architectural() -> None:
-    """The ArchiCAD export: 16,784 products and 191 per-type property sets (plus the
-    ``attributes`` set) with 35,068 properties, so the dense properties Struct alone takes
-    about 5.5 GB (see docs/agents/test-data.md)."""
-    bimdf = read_ifc(data.fetch(data.SIXTY5_ARCHITECTURAL))
-    # select the light columns first: a filter on the whole frame copies the properties
-    frame = bimdf.select("id", "class", "mesh", "bbox")
+    """The ArchiCAD export: 16,784 products and 191 per-type property sets with 35,068
+    properties, of which a product has 0.5 % (see docs/agents/test-data.md)."""
+    frame = read_ifc(data.fetch(data.SIXTY5_ARCHITECTURAL))
     assert len(frame) == 16_784
     assert frame["id"].n_unique() == len(frame)
     assert len(frame.filter(pl.col("class") == "IfcBuildingStorey")) > 0
@@ -301,4 +303,8 @@ def test_architectural() -> None:
     faces = style_faces(frame)
     assert faces["n_faces"].sum() == 1_671_713
     assert faces.filter(pl.col("n_faces") != pl.col("n_faces_styled")).is_empty()
-    assert len(bimdf.schema["properties"].to_schema()) == 191 + 1
+    values = property_rows(frame["properties"])
+    assert values.filter(pl.col("key").cast(pl.String).str.starts_with("attributes.")).height > 0
+    volume = frame.select(prop("BaseQuantities.NetVolume", "number")).to_series()
+    assert volume.count() == 7663
+    assert volume.sum() == pytest.approx(2881.0007, abs=0.001)

@@ -18,7 +18,12 @@ import polars as pl
 import pytest
 import shapely
 
-from bimpolars import LinearUnit, read_ifc
+from bimpolars import (
+    LinearUnit,
+    prop,
+    read_ifc,
+    unnest_properties,
+)
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import bim_projjson
 from bimpolars.ifc import _items, _profile_outline
@@ -91,13 +96,14 @@ def synthetic(synthetic_model: ifcopenshell.file) -> pl.DataFrame:
 
 def test_rows(synthetic: pl.DataFrame) -> None:
     frame = synthetic
+    frame = unnest_properties(frame, ["name"])
     assert sorted(frame["name"]) == ["Building", "Level 1", "Orphan", "Room", "Site", "Wall"]
     by_name = {row["name"]: row for row in frame.iter_rows(named=True)}
-    assert by_name["Wall"]["container"] == by_name["Level 1"]["id"]
-    assert by_name["Room"]["container"] == by_name["Level 1"]["id"]
-    assert by_name["Level 1"]["container"] == by_name["Building"]["id"]
-    assert by_name["Orphan"]["container"] is None
-    assert by_name["Site"]["container"] is None
+    assert by_name["Wall"]["parent_id"] == by_name["Level 1"]["id"]
+    assert by_name["Room"]["parent_id"] == by_name["Level 1"]["id"]
+    assert by_name["Level 1"]["parent_id"] == by_name["Building"]["id"]
+    assert by_name["Orphan"]["parent_id"] is None
+    assert by_name["Site"]["parent_id"] is None
     assert by_name["Orphan"]["mesh"] is None
     # the bounds of the stored float32 positions: within nanometres of the wall's
     assert by_name["Wall"]["bbox"] == pytest.approx({
@@ -113,7 +119,7 @@ def test_storey_level_falls_back_to_the_elevation_attribute(synthetic: pl.DataFr
 def test_nameless_style_gets_a_fallback_name(
     synthetic: pl.DataFrame, synthetic_model: ifcopenshell.file
 ) -> None:
-    (wall,) = mesh_rows(synthetic.filter(pl.col("name") == "Wall")["mesh"])
+    (wall,) = mesh_rows(synthetic.filter(prop("name", "text") == "Wall")["mesh"])
     assert wall is not None
     (style,) = wall["styles"]
     (surface_style,) = synthetic_model.by_type("IfcSurfaceStyle")
@@ -125,8 +131,12 @@ def test_nameless_style_gets_a_fallback_name(
 def test_unit_and_properties(synthetic: pl.DataFrame) -> None:
     assert as_linear_unit(bim_projjson(synthetic)) == LinearUnit("metre", 1.0)
     assert bim_projjson(synthetic)["name"] == "Synthetic model coordinates"
-    wall = synthetic.filter(pl.col("name") == "Wall").row(0, named=True)
-    assert wall["properties"]["Pset_WallCommon"] == {"LoadBearing": True, "FireRating": "REI60"}
+    wall = synthetic.filter(prop("name", "text") == "Wall").row(0, named=True)
+    assert wall["properties"] == {
+        "name": {"number": None, "boolean": None, "text": "Wall"},
+        "Pset_WallCommon.LoadBearing": {"number": None, "boolean": True, "text": None},
+        "Pset_WallCommon.FireRating": {"number": None, "boolean": None, "text": "REI60"},
+    }
 
 
 def test_an_asymmetric_i_section_has_flanges_of_their_own() -> None:

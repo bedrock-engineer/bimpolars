@@ -20,12 +20,10 @@ objects = bim.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), arch.vers
 bimdf = bim.read_speckle(objects, data.fetch_bundle(arch.bundle))
 bimdf.filter(pl.col("class") == "Walls").select(
     "id",
-    "name",
-    "container",  # the level: a row with class "Levels" and the elevation
-    family=pl.col("properties").struct.field("object").struct.field("family"),
-    volume=pl.col("properties")
-    .struct.field("properties.Parameters.Instance Parameters.Dimensions")
-    .struct.field("Volume"),
+    "parent_id",  # the level: a row with class "Levels" and the elevation
+    bim.prop("name", "text"),
+    family=bim.prop("object.family", "text"),
+    volume=bim.prop("properties.Parameters.Instance Parameters.Dimensions.Volume", "number"),
 )
 
 from bimpolars.speckle import bundle_objects  # the [speckle] extra
@@ -40,7 +38,7 @@ same.equals(bimdf)  # True: the bucket's objects were built the same way
   place: its definition's meshes (nested instances included), moved by its transform and
   scaled from their `units` to the model's. A placement named `<applicationId>-instance-N`
   folds into the row of `<applicationId>`, so an element placed several times is one row with
-  one merged mesh. `id` is the `applicationId` (the Revit UniqueId), `name` the object's name.
+  one merged mesh. `id` is the `applicationId` (the Revit UniqueId).
 - With a bundle, the elements the bundle knows but the version has no object for (Revit
   elements specklepy builds no object for: curtain walls, room separations, MEP systems, wires and
   circuits) get rows too, with the bundle's category, name, properties and level and a null
@@ -48,11 +46,11 @@ same.equals(bimdf)  # True: the bucket's objects were built the same way
 - `class`: the object's `category`, else the Revit category the bundle has for it, else the
   `speckle_type`. The bundle is where the instances get theirs: specklepy's `Model.to_base()` gives
   an `InstanceProxy` nothing but its transform.
-- `properties`: a Struct of sets, each a group of the property tree named by its dotted path:
-  `properties` holds the values directly in the object's property bag (`elementId`, `typeId`),
-  `properties.Parameters.Instance Parameters.Dimensions` a group's values (`Volume`), and
-  `object` the object's own fields (`family`, `type`). The path is the bundle's eav `path`
-  column, so a value is found at `f"{set}.{name}"`. The bundle's values (type parameters
+- `properties`: the object's `name`, and every other value under its dotted path in the property
+  tree: `properties.elementId` is directly in the object's property bag,
+  `properties.Parameters.Instance Parameters.Dimensions.Volume` in a group of it, and
+  `object.family` is one of the object's own fields. The path is the one in the bundle's eav `path`
+  column. The bundle's values (type parameters
   included, instance values winning) fill the rows the objects leave bare. A property is a
   number only when the bundle has a number for every value of it (`elementId`); otherwise it is
   text, also where the object carries a number, so a Mark `"129"` stays text next to `"104A"`
@@ -60,8 +58,9 @@ same.equals(bimdf)  # True: the bucket's objects were built the same way
   (the eav `unit` column: lengths in millimeters, areas in square meters, volumes in cubic
   meters, the `Volume` above included); it is not scaled to the model unit.
 - With a bundle, the levels (the envelope's level nodes) become rows of class `Levels` with
-  their `elevation` and the id `level-<node id>`, and every element's `container` points at
-  its level, so `simple_features` places the footprints at the level. Without one, `container`
+  their `elevation` and the id `level-<node id>`, and `parent_id` points at
+  what an element is part of (the curtain wall of a mullion, the railing of a handrail), else at its
+  level, so `simple_features` places the footprints at the level. Without one, `parent_id`
   and `elevation` are null.
 - `mesh` and `bbox` in the model's CRS; quads and n-gons are fan-triangulated. A material is the
   `RenderMaterial` the root's `renderMaterialProxies` give the mesh, its element or its

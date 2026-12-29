@@ -15,7 +15,7 @@ GeoParquet, and writes it (`write_geoparquet`).
   empty polygon into a multipolygon as one empty part; `geometry.labelled` swaps every empty
   polygon or multipolygon WKB for `MULTIPOLYGON Z EMPTY` before `geopolars.from_wkb`.
   shapely reads that back as `MULTIPOLYGON EMPTY` without z: check the WKT of geopolars.
-- `simple_features` outlines every mesh, openings included, and raises when a row's `container`
+- `simple_features` outlines every mesh, openings included, and raises when a row's `parent_id`
   has no row in the frame ([frame.md](frame.md)).
 - `plan_outline` leaves out sliver triangles (under 1e-9 of the extent squared): without that
   rule GEOS's robustness fallback leaves hairline gaps in outlines ([test-data.md](test-data.md),

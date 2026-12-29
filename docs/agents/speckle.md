@@ -20,13 +20,16 @@ projected CRSs and footprints projected to XY).
   one row per element.
 - `class` = the object's `category`, else the bundle's category, else `speckle_type` (null when
   the object has none).
-- Levels become rows (`level-<node id>`, class `Levels`, `elevation` in model units) and
-  `container` points at them, so `simple_features` works on the result.
+- Levels become rows (`level-<node id>`, class `Levels`, `elevation` in model units).
+  `parent_id` is the object the envelope's `SUBELEMENT` relation names, else the level. An
+  element whose chain of parents reaches no level keeps its own level as its parent
+  (`_parents`): 23 elements of the arch sample and 69 of the str sample would lose their
+  level otherwise.
 
 ## read_speckle values
 
-- The property set of a value is the dotted path of its group (`properties`,
-  `properties.Parameters.Instance Parameters.Dimensions`, and `object` for the object's own
+- The key of a value in `properties` is its dotted path (`properties.elementId`,
+  `properties.Parameters.Instance Parameters.Dimensions.Volume`, and `object.family` for the object's own
   fields), the same for the object's bag and the bundle's eav `path`.
 - An eav row has its value as text and, when the text reads as one, as a number (or boolean)
   too. The type is decided per path over `eav.eav` and `eav.type_eav` together: a number only
