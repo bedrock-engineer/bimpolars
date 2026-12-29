@@ -37,8 +37,7 @@ Issues = "https://github.com/bedrock-engineer/bimpolars/issues"
 dev = [
     # both extras, so the tests read IFC files and Speckle bundles
     "bimpolars[ifc,speckle]",
-    "duckdb>=1.1",
-    "geopandas>=1.0",
+    "duckdb>=2.0",
     "marimo>=0.25",
     "mypy>=1.14",
     "narwhals>=2.0",

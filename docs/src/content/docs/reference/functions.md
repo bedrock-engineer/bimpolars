@@ -92,7 +92,7 @@ as its URL in the bucket (fetched with `fetch_bundle`), as `read_speckle` and
 bim_crs(bimdf)
 ```
 
-The BIM CRS of a model as a `pyproj.CRS`, like `GeoDataFrame.crs`. Raises when the frame has no
+The BIM CRS of a model as a `pyproj.CRS`. Raises when the frame has no
 geometry column in the BIM CRS, or when those columns name no CRS or different ones. Every function
 that takes a model does the same check.
 
