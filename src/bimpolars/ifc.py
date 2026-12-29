@@ -77,7 +77,8 @@ def read_ifc(
       named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;
       faces without any surface style get a null name and ifcopenshell's grey. Two surface
       styles with the same name but different colours give two primitives with one name, so
-      group by ``(name, base_color)`` when one material per style is needed.
+      group by ``(name, base_color)`` when one material per style is needed. Positions are
+      rounded to 0.01 mm, so that shapes the model repeats are exactly equal.
     - ``bbox``: the bounds of the mesh, a ``geopolars.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
       whose dtype names the engineering CRS.
 

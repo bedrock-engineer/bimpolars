@@ -36,8 +36,8 @@ tessellated by ifcopenshell in the model's own coordinates and length unit. The 
   null when there is no sweep. LightBIM takes a member's axis or midplane from it.
 - `mesh`: a `bimpolars.Mesh`, which is a glTF mesh with a CRS: `matrix` puts the element in its
   place, and `primitives` holds, for every material, the `positions` in the element's own
-  coordinates, `normals` (null for now), the `indices` of the triangles and the `material`. See
-  [Meshes and CRSs](../meshes.md); `bbox`: a `geopolars.BoxXYZ` over
+  coordinates, rounded to 0.01 mm, `normals` (null for now), the `indices` of the triangles and
+  the `material`. See [Meshes and CRSs](../meshes.md); `bbox`: a `geopolars.BoxXYZ` over
   `{xmin, ymin, zmin, xmax, ymax, zmax}` (`BBOX_DTYPE`), in the model's engineering CRS.
   Rows without geometry have a null `mesh` and `bbox`.
 
