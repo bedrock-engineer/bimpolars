@@ -15,7 +15,7 @@ That has two advantages:
    aggregate a model with [Polars](https://github.com/pola-rs/polars), store it as Parquet, and
    query it with DuckDB.
 2. **BIM data as geodata bridges the gap between the BIM and geospatial worlds.** Place a model on
-   earth, and its elements line up with maps, terrain and soil data, in GeoPandas and any other
+   earth, and its elements line up with maps, terrain and soil data, in QGIS, DuckDB and any other
    tool that reads GeoParquet.
 
 > [!NOTE]
@@ -121,16 +121,34 @@ shape: (2, 2)
 ```
 
 Those numbers can go next to a cone penetration test. The footprints go to any tool that reads
-GeoParquet, such as GeoPandas:
+GeoParquet, such as DuckDB:
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
 bim.write_parquet(bim.simple_features(elements), "sixty5.parquet")
 
-import geopandas
+import duckdb  # uv add duckdb
 
-geodf = geopandas.read_parquet("sixty5.parquet", columns=["id", "class", "footprint"])
-geodf.crs.name  # 'Amersfoort / RD New + NAP height'
+duckdb.sql("INSTALL spatial; LOAD spatial")
+print(
+    duckdb.sql("""
+        SELECT class, count(*) AS elements, round(sum(ST_Area(footprint)), 1) AS m2
+        FROM 'sixty5.parquet'
+        WHERE footprint IS NOT NULL
+        GROUP BY class ORDER BY m2 DESC LIMIT 3
+    """)
+)
+```
+
+```text
+┌─────────────────────┬──────────┬─────────┐
+│        class        │ elements │   m2    │
+│       varchar       │  int64   │ double  │
+├─────────────────────┼──────────┼─────────┤
+│ IfcSlab             │       70 │ 12509.5 │
+│ IfcWallStandardCase │      296 │   508.4 │
+│ IfcFooting          │      106 │   366.9 │
+└─────────────────────┴──────────┴─────────┘
 ```
 
 ## BIM data in geospatial context
@@ -150,13 +168,7 @@ import kijkdoos  # uv add kijkdoos
 kijkdoos.Viewer(elements, color_by="class")
 ```
 
-GeoPandas draws the footprints on a map:
-
-```python
-geodf.explore("class")  # uv add folium matplotlib mapclassify
-```
-
-The [Sixty5 notebook](examples/sixty5_geobim.py) connects the two: the map follows what you click in 3D.
+In the [Sixty5 notebook](examples/sixty5_geobim.py), a map with the footprints follows what you click in 3D.
 
 ## Install
 

@@ -44,7 +44,7 @@ bimdf.group_by("class").len().sort("len", descending=True)
 ## BIM data as geodata
 
 BIM data as geodata bridges the gap between the BIM and geospatial worlds. Place a model on earth,
-and its elements line up with maps, terrain and soil data, in GeoPandas and any other tool that
+and its elements line up with maps, terrain and soil data, in QGIS, DuckDB and any other tool that
 reads GeoParquet.
 
 ```python

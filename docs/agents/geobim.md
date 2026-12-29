@@ -86,10 +86,6 @@ Struct) with shapely and pyproj, and label the result with the target CRS.
 - Models in different BIM CRSs do not stack, their `geog` does: `pl.concat` of their
   `select("id", ..., "geog")`, written with `geoparquet.write_geoparquet`, is a web map.
 - Its `geo` entry has `CRS84H` as the CRS, the bounds of its own coordinates as the file `bbox`
-  (decoded with shapely on write) and no covering, since `bbox` is in the BIM CRS; geopandas's
-  `bbox=` filter then refuses the file (it needs a covering on the primary column).
-- pyogrio writes a CRS as WKT1, which cannot say a 3D geographic CRS, so
-  `GeoDataFrame.to_file` on a `geog` frame needs `set_crs("OGC:CRS84", allow_override=True)`
-  first; `to_json()` works as it is.
+  (decoded with shapely on write) and no covering, since `bbox` is in the BIM CRS.
 - The Sixty5 site origin is at 5.46015 E, 51.44648 N (Strijp-S); the model lies within 0.002
   degrees.
