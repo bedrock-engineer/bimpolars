@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import polars as pl
 
-from bimpolars.geometry import BBOX_COLUMN, MESH_COLUMN, MESH_DTYPE, Mesh
+from bimpolars.geometry import BBOX_COLUMN, MESH_COLUMN, MESH_DTYPE, labelled
 
 type Rgba = tuple[float, float, float, float]
 """A colour in sRGB, as sources and colour pickers give it, and an opacity, each 0..1."""
@@ -148,7 +148,8 @@ class MeshArrays(NamedTuple):
         vertex_offsets (np.ndarray[Any, np.dtype[np.int64]]): ``len(column) + 1`` offsets into
             ``vertices``: row ``i`` owns ``vertices[vertex_offsets[i]:vertex_offsets[i + 1]]``.
         face_offsets (np.ndarray[Any, np.dtype[np.int64]]): The same for ``faces``.
-        present (np.ndarray[Any, np.dtype[np.int64]]): The indices of the rows that have a mesh.
+        present (np.ndarray[Any, np.dtype[np.int64]]): The indices of the rows that have a mesh
+            with at least one vertex.
         primitive_offsets (np.ndarray[Any, np.dtype[np.int64]]): ``len(column) + 1`` offsets into
             the primitives: row ``i`` has primitives ``primitive_offsets[i]`` up to
             ``primitive_offsets[i + 1]``.
@@ -177,24 +178,19 @@ class MeshArrays(NamedTuple):
 
 
 def mesh_storage(mesh: pl.Series) -> pl.Series:
-    """The ``MESH_DTYPE`` Struct of a ``mesh`` column, without its CRS.
+    """The Struct of a ``mesh`` column, without its CRS.
 
     Args:
-        mesh (pl.Series): A ``bimpolars.Mesh`` column, or its ``MESH_DTYPE`` storage.
+        mesh (pl.Series): A ``bimpolars.Mesh`` column, or its storage.
 
     Returns:
-        pl.Series: The storage.
+        pl.Series: The storage: the fields of ``MESH_DTYPE``, then any others the column has.
 
     Raises:
-        TypeError: If the column is neither.
+        TypeError: If the column lacks a field of ``MESH_DTYPE`` or has one of another type.
     """
-    if isinstance(mesh.dtype, Mesh):
-        return mesh.ext.storage()
-    if mesh.dtype != MESH_DTYPE:
-        raise TypeError(
-            f"a mesh column must be a bimpolars.Mesh or bimpolars.MESH_DTYPE, not {mesh.dtype}"
-        )
-    return mesh
+    frame = mesh.alias(MESH_COLUMN).to_frame()
+    return frame.select(labelled(frame, MESH_COLUMN, None).ext.storage()).to_series()
 
 
 def mesh_arrays(mesh: pl.Series) -> MeshArrays:
@@ -248,11 +244,31 @@ def mesh_arrays(mesh: pl.Series) -> MeshArrays:
         faces,
         vertex_offsets,
         face_offsets,
-        np.flatnonzero(has_mesh),
+        np.flatnonzero(np.diff(vertex_offsets)),
         _offsets(primitive_counts),
         _offsets(face_counts),
         flat.struct.field("material"),
     )
+
+
+def row_bounds(
+    arrays: MeshArrays,
+) -> tuple[np.ndarray[Any, np.dtype[np.float64]], np.ndarray[Any, np.dtype[np.float64]]]:
+    """The lowest and highest x, y, z of every row of a ``mesh`` column.
+
+    Args:
+        arrays (MeshArrays): The column, from ``mesh_arrays``.
+
+    Returns:
+        tuple: Two ``(rows, 3)`` arrays in the column's CRS, NaN for a row without vertices.
+    """
+    rows = len(arrays.vertex_offsets) - 1
+    low, high = np.full((rows, 3), np.nan), np.full((rows, 3), np.nan)
+    if len(arrays.present):
+        starts = arrays.vertex_offsets[arrays.present]
+        low[arrays.present] = np.minimum.reduceat(arrays.vertices, starts)
+        high[arrays.present] = np.maximum.reduceat(arrays.vertices, starts)
+    return low, high
 
 
 def mesh_frame(meshes: Sequence[SourceMesh], *, unit: float) -> pl.DataFrame:
@@ -349,7 +365,7 @@ def mesh_frame(meshes: Sequence[SourceMesh], *, unit: float) -> pl.DataFrame:
 
 
 def placed_meshes(mesh: pl.Series, matrices: np.ndarray[Any, np.dtype[np.float64]]) -> pl.DataFrame:
-    """Gives a ``mesh`` column new matrices, keeping its primitives as they are.
+    """Gives a ``mesh`` column new matrices, keeping all its other fields as they are.
 
     Args:
         mesh (pl.Series): A ``bimpolars.Mesh`` column or its storage, without nulls.
@@ -357,79 +373,14 @@ def placed_meshes(mesh: pl.Series, matrices: np.ndarray[Any, np.dtype[np.float64
             every row, from its positions into the target.
 
     Returns:
-        pl.DataFrame: The ``mesh`` (``MESH_DTYPE``) and ``bbox`` columns of the moved meshes.
+        pl.DataFrame: The ``mesh`` (its storage, without a CRS) and ``bbox`` columns of the moved
+        meshes, the ``bbox`` null for a mesh without vertices.
     """
     storage = mesh_storage(mesh)
-    primitives = storage.struct.field("primitives")
-    flat = primitives.explode()
-    positions = flat.struct.field("positions")
-    indices = flat.struct.field("indices")
-    return _columns(
-        np.asarray(matrices, dtype=np.float64),
-        _counts(primitives),
-        positions.explode().to_numpy().reshape(-1, 3),
-        _counts(positions),
-        indices.explode().to_numpy(),
-        _counts(indices),
-        flat.struct.field("material"),
+    moved = storage.to_frame().select(
+        pl.col(MESH_COLUMN).struct.with_fields(_matrix_series(matrices))
     )
-
-
-LAYOUT_3_MESH_DTYPE = pl.Struct(
-    {
-        "vertices": pl.List(pl.Float64),
-        "faces": pl.List(pl.UInt32),
-        "styles": pl.List(
-            pl.Struct({"name": pl.String, "rgba": pl.Array(pl.Float64, 4), "face_count": pl.UInt32})
-        ),
-    }
-)
-"""The ``mesh`` of Parquet layouts 1 to 3: flat vertices in the BIM CRS, faces sorted by style,
-and per style its name, colour and face count."""
-
-
-def layout_3_meshes(mesh: pl.Series, *, unit: float) -> pl.DataFrame:
-    """Turns a ``mesh`` column of Parquet layouts 1 to 3 into ``MESH_DTYPE``, with its bbox.
-
-    Args:
-        mesh (pl.Series): A ``LAYOUT_3_MESH_DTYPE`` column, nulls allowed.
-        unit (float): How many metres one unit of the BIM CRS is.
-
-    Returns:
-        pl.DataFrame: The ``mesh`` (``MESH_DTYPE``, each placed at the centre of its bounding
-        box) and ``bbox`` columns as ``mesh_frame`` builds them, one row per row of ``mesh``,
-        null where it had no mesh or one without faces.
-
-    Raises:
-        ValueError: If a mesh has null coordinates or its styles do not cover its faces.
-        ValueError: If a face points past its vertices.
-    """
-    vertices = mesh.struct.field("vertices")
-    faces = mesh.struct.field("faces")
-    vertex_counts = _counts(vertices) // 3
-    face_counts = _counts(faces) // 3
-    flat_vertices = _values(vertices, 3 * vertex_counts.sum(), "vertices").reshape(-1, 3)
-    flat_faces = _values(faces, 3 * face_counts.sum(), "faces").reshape(-1, 3)
-    vertex_offsets, face_offsets = _offsets(vertex_counts), _offsets(face_counts)
-    styles = mesh.struct.field("styles").to_list()
-    meshes = []
-    rows = []
-    for row in np.flatnonzero((vertex_counts > 0) & (face_counts > 0)):
-        meshes.append(
-            SourceMesh(
-                flat_vertices[vertex_offsets[row] : vertex_offsets[row + 1]],
-                flat_faces[face_offsets[row] : face_offsets[row + 1]].astype(np.uint32),
-                [
-                    (Style(style["name"], _rgba(style["rgba"])), style["face_count"])
-                    for style in styles[row] or []
-                ],
-            )
-        )
-        rows.append(row)
-    stored = mesh_frame(meshes, unit=unit)
-    positions = np.full(len(mesh), None, dtype=object)
-    positions[rows] = np.arange(len(rows))
-    return stored[pl.Series(positions.tolist(), dtype=pl.UInt32)]
+    return _with_bbox(moved.to_series())
 
 
 def _columns(
@@ -441,10 +392,7 @@ def _columns(
     index_counts: np.ndarray[Any, np.dtype[np.int64]],
     materials: pl.Series,
 ) -> pl.DataFrame:
-    """Assembles the ``mesh`` and ``bbox`` columns from flat arrays and their counts.
-
-    The bbox is that of the stored meshes, so that it covers what ``mesh_arrays`` gives back.
-    """
+    """Assembles the ``mesh`` and ``bbox`` columns from flat arrays and their counts."""
     rows = len(matrices)
     if rows == 0:
         return pl.DataFrame(
@@ -464,25 +412,24 @@ def _columns(
             pl.col("positions"), _NO_NORMALS.alias("normals"), pl.col("indices"), pl.col("material")
         ).alias("primitive")
     )["primitive"]
-    primitive_rows = np.repeat(np.arange(rows), primitive_counts)
-    vertices = _apply(
-        matrices, np.repeat(primitive_rows, position_counts), positions.astype(np.float64)
-    )
-    starts = _offsets(np.bincount(primitive_rows, position_counts, minlength=rows))[:-1]
-    low = np.minimum.reduceat(vertices, starts)
-    high = np.maximum.reduceat(vertices, starts)
-    columns = matrices.transpose(0, 2, 1).reshape(rows, 16)  # glTF's column-major order
-    return pl.DataFrame(
-        [
-            pl.Series("matrix", columns, dtype=pl.Array(pl.Float64, 16)),
-            _lists(primitives, primitive_counts).alias("primitives"),
-            *(pl.Series(name, low[:, axis]) for axis, name in enumerate(("xmin", "ymin", "zmin"))),
-            *(pl.Series(name, high[:, axis]) for axis, name in enumerate(("xmax", "ymax", "zmax"))),
-        ]
-    ).select(
-        pl.struct("matrix", "primitives").cast(MESH_DTYPE).alias(MESH_COLUMN),
-        pl.struct("xmin", "ymin", "zmin", "xmax", "ymax", "zmax").alias(BBOX_COLUMN),
-    )
+    mesh = pl.DataFrame(
+        [_matrix_series(matrices), _lists(primitives, primitive_counts).alias("primitives")]
+    ).select(pl.struct("matrix", "primitives").cast(MESH_DTYPE).alias(MESH_COLUMN))
+    return _with_bbox(mesh.to_series())
+
+
+def _with_bbox(mesh: pl.Series) -> pl.DataFrame:
+    """The ``mesh`` column with its ``bbox``, the bounds of what ``mesh_arrays`` gives back."""
+    low, high = row_bounds(mesh_arrays(mesh))
+    bounds = pl.DataFrame(np.hstack([low, high]), schema=_BBOX_STORAGE.to_schema())
+    bbox = pl.when(pl.col("xmin").is_not_nan()).then(pl.struct(pl.all())).alias(BBOX_COLUMN)
+    return pl.DataFrame([mesh, bounds.select(bbox).to_series()])
+
+
+def _matrix_series(matrices: np.ndarray[Any, np.dtype[np.float64]]) -> pl.Series:
+    """The ``matrix`` field of ``(n, 4, 4)`` matrices, in glTF's column-major order."""
+    columns = np.asarray(matrices, dtype=np.float64).transpose(0, 2, 1).reshape(-1, 16)
+    return pl.Series("matrix", columns, dtype=pl.Array(pl.Float64, 16))
 
 
 _BBOX_STORAGE = pl.Struct(
@@ -495,10 +442,6 @@ def _lists(values: pl.Series, counts: np.ndarray[Any, np.dtype[np.int64]]) -> pl
     groups = np.repeat(np.arange(len(counts)), counts)
     frame = pl.DataFrame([pl.Series("group", groups), values.alias("value")])
     return frame.group_by("group", maintain_order=True).agg(pl.col("value"))["value"]
-
-
-def _rgba(values: Sequence[float]) -> Rgba:
-    return (values[0], values[1], values[2], values[3])
 
 
 def _linear(rgba: np.ndarray[Any, np.dtype[np.float64]]) -> np.ndarray[Any, np.dtype[np.float32]]:

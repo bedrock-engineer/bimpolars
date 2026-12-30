@@ -19,8 +19,7 @@ the `geog` column ([geobim.md](geobim.md)).
   and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
 - `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
   CRS fresh from a reader, and so does `mesh`, a `geometry.Mesh`: bimpolars' own Arrow
-  extension type `geomesh.mesh` with the same `{"crs": ...}` metadata (#62). Up to 0.2 it was
-  named `bimpolars.mesh`: that name stays registered, and `with_bim_crs` renames it. `geog` always
+  extension type `geomesh.mesh` with the same `{"crs": ...}` metadata (#62). `geog` always
   carries OGC:CRS84h (`geometry.GEOG_CRS`). `native_geom` has no CRS of its
   own and is in the BIM CRS. A frame needs one of the four for its CRS.
 - One frame, one BIM CRS. `frame.bim_crs_text` is the check every public function runs on
@@ -34,8 +33,7 @@ the `geog` column ([geobim.md](geobim.md)).
   `pl.concat` and writes with `geoparquet.write_geoparquet` (a web map).
 - `set_crs` labels a frame in any form: geopolars columns, or ISO WKB in `Binary` and `bbox`
   as a plain `BBOX_DTYPE` Struct (`geometry.labelled`). The readers and `read_parquet` go
-  through `frame.model_frame`, which also takes the CRS of a `bim_crs` column
-  (`frame.CRS_COLUMN`, layout 2: read, dropped, never written) or of layout 1's metadata. The
+  through `frame.model_frame`. The
   frame's own label wins over the same CRS given in another form, so nothing relabels.
   pyproj reads a label once per text (`frame._crs_of`).
 - The CRS is read from the dtypes on every call, so it follows the frame through every polars
@@ -52,11 +50,9 @@ the `geog` column ([geobim.md](geobim.md)).
 - Parquet layout 5: the CRS is in the dtypes, and the `bimpolars` metadata entry
   `{"version": 5, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
   does for its columns, for readers that drop Arrow extension types. `footprint`, `lightbim`
-  and `geog` go to disk as `Wkb` and come back as their types. Files of layout 4 (`name`,
-  `elevation` and `container` columns and a Struct per property set, converted on read by
-  `frame._layout_5_columns`), 3 (the mesh as
-  `{vertices, faces, styles}`, converted on read by `mesh.layout_3_meshes`, `bbox` with it),
-  2 (`bim_crs` column) and 1 (`{"version": 1, "crs": ...}`) still read.
+  and `geog` go to disk as `Wkb` and come back as their types. `read_parquet` refuses other
+  layouts: files of older bimpolars versions don't have to stay readable (joost, 2026-12-30), so a
+  change of the layout raises `METADATA_VERSION` and needs no conversion.
 
 ## Rows
 
@@ -113,3 +109,19 @@ faces, styles and an optional matrix), `Style`, `styled_mesh` (faces sorted by s
 reads a `mesh` column back into world float64 vertices, faces and materials with per-row
 offsets. Code that reads a `mesh` column uses `mesh_arrays`; `placed_meshes` swaps the
 matrices and keeps the primitives (`to_crs`).
+
+A `mesh` from another tool can have more fields than `MESH_DTYPE` (#77): the optional ones of the
+geomesh spec (https://bedrock-engineer.github.io/geomesh/), for textures and colours, or those of a
+later version. The spec asks readers to find fields by name, skip unknown ones and take any list
+type. So:
+
+- `geometry.labelled` (`set_crs`, `read_parquet`, `to_crs`, `mesh_storage`) checks that the fields of
+  `MESH_DTYPE` are there, puts them first and in its list types (DuckDB writes every Array as a List),
+  and keeps the others behind them. Compare a mesh dtype with `labelled_dtype`, not with
+  `geometry_dtype`.
+- The metadata can have more keys than `crs`: `images` says where the table with the images is.
+  `labelled` keeps them, `as_wkb` drops them with the CRS.
+- `concat` gives every model the fields of all of them (`shared_mesh_dtype`), null where a model lacks
+  one, and refuses two different values of `images`.
+- A material, a `base_color` and `normals` can be null, and a mesh can have no vertices: such a row has
+  no `bbox`, `footprint` or `lightbim`. `tests/test_geomesh.py` has a column with every field.

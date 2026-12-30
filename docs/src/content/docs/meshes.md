@@ -59,8 +59,34 @@ A vertex moves by at most 0.005 mm along each axis. That's nothing for a buildin
 for a small, precise part. Only positions are rounded, never the matrix.
 
 The mesh type itself doesn't round: a mesh that you put in the column yourself keeps its positions.
-In Parquet and Arrow the type is called `geomesh.mesh`, after the
-[geomesh spec](https://bedrock-engineer.github.io/geomesh/).
+
+## Meshes from other tools
+
+In Parquet and Arrow the type of the `mesh` column is called `geomesh.mesh`, after the
+[geomesh spec](https://bedrock-engineer.github.io/geomesh/). Any tool can write such a column, and
+`bim.read_parquet` reads it. The telescope dish of that site was made without bimpolars and has
+textures:
+
+```python
+dish = bim.read_parquet("dish.parquet")
+primitives = dish.select(mesh.field("primitives").list.first()).to_series()
+primitives.struct.fields
+```
+
+```text
+['positions', 'normals', 'indices', 'material', 'texcoord_0']
+```
+
+`read_ifc` and `read_speckle` never fill `texcoord_0`, the place of every vertex on the image of a
+texture. bimpolars doesn't use such extra fields, but it keeps them: they are still there after
+`filter`, `to_crs`, `bim.concat` and `write_parquet`.
+
+- **Images in a separate table** aren't copied. The `mesh` column only stores where that table is,
+  often as a path relative to the Parquet file. If you write the `mesh` column to another folder, copy
+  the table with the images too.
+- **`bim.concat`** can't stack two models that each have their own table with images, because a column
+  can point to only one. You get an error.
+- **`bim.element_meshes_glb`** doesn't write textures yet, only the color of each material.
 
 ## What `to_crs` does
 
