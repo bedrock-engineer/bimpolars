@@ -33,10 +33,6 @@ directly, and GeoPolars on its geometry columns.
   <img src="docs/assets/bim-dataframe-light.svg" alt="A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. The storey has no geometry, and the last row, a solid from CAD software, has no class or parent.">
 </picture>
 
-*The four elements above the storey are part of it: their `parent_id` is the `id` of the storey,
-`0kD1…`. The storey itself has no geometry. The last row is a solid from CAD software, without a
-class or a parent.*
-
 Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
 DataFrame when they share a BIM CRS. All other columns are optional:
