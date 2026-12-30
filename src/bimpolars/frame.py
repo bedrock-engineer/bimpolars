@@ -36,15 +36,10 @@ from bimpolars.geoparquet import GEOMETRY_COLUMNS, write_geoparquet
 __all__ = ["MATERIAL_DTYPE", "MESH_DTYPE", "PRIMITIVE_DTYPE", "Mesh", "crs_text"]
 
 METADATA_KEY = "bimpolars"
-"""The Parquet file metadata key under which ``write_parquet`` stores its layout version."""
+"""The Parquet file metadata key under which ``write_parquet`` repeats the CRS of the ``mesh``.
 
-METADATA_VERSION = 5
-"""The layout version of the JSON under ``METADATA_KEY``.
-
-The entry repeats the CRS of every ``Mesh`` column under ``columns``, the way GeoParquet 1.1 does
-for its geometry columns, for readers that do not know the extension type, as in
-``{"version": 5, "columns": {"mesh": {"crs": <PROJJSON>}}}``. ``read_parquet`` reads this version
-only: a file of an older bimpolars has to be made again from its source.
+As GeoParquet 1.1 does for its geometry columns, for readers that do not know the extension type:
+``{"columns": {"mesh": {"crs": <PROJJSON>}}}``.
 """
 
 BBOX_DTYPE = pl.Struct(
@@ -134,10 +129,10 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
 
     polars' own ``write_parquet`` keeps every dtype and its CRS too, so ``read_parquet`` and
     polars read either file back; this one also writes the metadata that other readers need.
-    The file metadata gets a ``METADATA_KEY`` entry with the layout version and the CRS of
-    the ``mesh`` column, ``{"version": 5, "columns": {"mesh": {"crs": <PROJJSON>}}}``
-    (``METADATA_VERSION``). ``mesh`` keeps its ``bimpolars.Mesh`` type in the file, as an
-    Arrow extension type. The geometry columns are written by
+    The file metadata gets a ``METADATA_KEY`` entry with the CRS of the ``mesh`` column,
+    ``{"columns": {"mesh": {"crs": <PROJJSON>}}}``. ``mesh`` keeps its
+    ``bimpolars.Mesh`` type in the file, as an Arrow extension type. The geometry columns are
+    written by
     ``bimpolars.geoparquet.write_geoparquet``: ``footprint``, ``lightbim`` and ``geog`` as ISO
     WKB (``geopolars.Wkb`` with their CRS), which every GeoParquet reader takes, ``bbox`` as
     its ``geopolars.BoxXYZ``. ``read_parquet`` reads them back as the geopolars types they
@@ -158,7 +153,8 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
         file (str | Path | IO[bytes]): Where to write: a path or a binary file object.
         **kwargs (Any): Passed on to ``polars.DataFrame.write_parquet``. A ``metadata`` dict is
             written too, except that its ``METADATA_KEY`` entry is replaced by the one
-            described above, and its ``geo`` entry too when the frame has a geometry column.
+            described above when the frame has a ``mesh``, and its ``geo`` entry when the frame
+            has a geometry column.
 
     Raises:
         TypeError: As ``bim_crs`` raises it.
@@ -171,10 +167,8 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
         for name, dtype in bimdf.schema.items()
         if isinstance(dtype, Mesh)
     }
-    entry: dict[str, Any] = {"version": METADATA_VERSION}
     if columns:
-        entry["columns"] = columns
-    metadata[METADATA_KEY] = json.dumps(entry)
+        metadata[METADATA_KEY] = json.dumps({"columns": columns})
     write_geoparquet(file, bimdf, metadata=metadata, **kwargs)
 
 
@@ -194,17 +188,8 @@ def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
 
     Raises:
         TypeError: If its ``mesh`` is no geomesh.
-        ValueError: If another version of bimpolars wrote it in another layout.
         ValueError: As ``bim_crs`` raises it, for a file whose geometry names no CRS.
     """
-    raw = pl.read_parquet_metadata(source).get(METADATA_KEY)
-    if raw is not None and (version := json.loads(raw).get("version")) != METADATA_VERSION:
-        raise ValueError(
-            f"the {METADATA_KEY!r} metadata has layout version {version!r}, and this version of "
-            f"bimpolars reads only {METADATA_VERSION}: make the file again from its source"
-        )
-    if hasattr(source, "seek"):
-        source.seek(0)
     frame = pl.read_parquet(source)
     frame = frame.with_columns(
         geo.from_wkb(column, GEOMETRY_TYPES[column]).alias(column)

@@ -124,9 +124,7 @@ read_parquet(source)
 Reads a file that `write_parquet`, Polars or another tool wrote, CRS included. The `mesh` column can
 have every field of the [geomesh spec](https://bedrock-engineer.github.io/geomesh/), such as those for
 textures: see [Meshes from other tools](../meshes.md#meshes-from-other-tools). The `bimpolars` key of the
-Parquet file metadata holds the layout version, 5, and repeats the CRS of the `mesh` column for readers
-that skip Arrow extension types. Files with an older layout version are refused: make them again from
-the IFC or Speckle model.
+Parquet file metadata repeats the CRS of the `mesh` column for readers that skip Arrow extension types.
 
 ### properties_series
 

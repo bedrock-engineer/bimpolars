@@ -179,7 +179,7 @@ def test_parquet_round_trip_through_a_path(small: pl.DataFrame, tmp_path) -> Non
     assert back.schema == small.schema
     metadata = json.loads(pl.read_parquet_metadata(path)[METADATA_KEY])
     # the mesh's CRS is repeated the way GeoParquet 1.1 writes a column's
-    assert metadata == {"version": 5, "columns": {"mesh": {"crs": bim_projjson(small)}}}
+    assert metadata == {"columns": {"mesh": {"crs": bim_projjson(small)}}}
 
 
 def test_parquet_round_trip_through_a_buffer(small: pl.DataFrame) -> None:
@@ -199,16 +199,6 @@ def test_parquet_without_a_crs_is_refused(small: pl.DataFrame, tmp_path) -> None
     path = tmp_path / "plain.parquet"
     as_wkb(small).write_parquet(path)
     with pytest.raises(ValueError, match=r"names a CRS.*set_crs"):
-        read_parquet(path)
-
-
-@pytest.mark.parametrize("version", [4, 6])
-def test_parquet_of_another_layout_version_is_refused(
-    small: pl.DataFrame, tmp_path, version: int
-) -> None:
-    path = tmp_path / "other.parquet"
-    small.write_parquet(path, metadata={METADATA_KEY: json.dumps({"version": version})})
-    with pytest.raises(ValueError, match=f"layout version {version}"):
         read_parquet(path)
 
 
@@ -235,7 +225,7 @@ def test_write_parquet_keeps_the_callers_metadata(small: pl.DataFrame, tmp_path)
     write_parquet(small, path, metadata={"source": "test"})
     metadata = pl.read_parquet_metadata(path)
     assert metadata["source"] == "test"
-    assert json.loads(metadata[METADATA_KEY])["version"] == 5
+    assert METADATA_KEY in metadata
     assert read_parquet(path).equals(small)
 
 

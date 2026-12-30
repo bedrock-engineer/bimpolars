@@ -47,12 +47,12 @@ the `geog` column ([geobim.md](geobim.md)).
   file; `frame.write_parquet` adds the GeoParquet `geo` entry (GDAL, QGIS, DuckDB) and the
   `bimpolars` entry. marimo shows a BIM DataFrame as any polars frame; `geometry.wkt_of`
   still turns a geometry value into WKT for a `format_mapping`.
-- Parquet layout 5: the CRS is in the dtypes, and the `bimpolars` metadata entry
-  `{"version": 5, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
+- In Parquet the CRS is in the dtypes, and the `bimpolars` metadata entry
+  `{"columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
   does for its columns, for readers that drop Arrow extension types. `footprint`, `lightbim`
-  and `geog` go to disk as `Wkb` and come back as their types. `read_parquet` refuses other
-  layouts: files of older bimpolars versions don't have to stay readable (joost, 2026-12-30), so a
-  change of the layout raises `METADATA_VERSION` and needs no conversion.
+  and `geog` go to disk as `Wkb` and come back as their types. There are no
+  files to stay compatible with yet, so when a column changes, don't write code, a version number or a
+  message for files that an older bimpolars wrote.
 
 ## Rows
 
