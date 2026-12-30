@@ -224,7 +224,7 @@ def read_speckle(
     - ``parent_id``: with a bundle, the ``id`` of the row the element is directly part of: the
       element that the bundle names as its parent (the curtain wall of a mullion), else its level
       (``level-<node id>``). An element whose parent is on no level while it is on one itself
-      points to that level. The levels get rows of their own (class ``LEVEL_CLASS``) with their
+      points to that level. The levels get rows of their own (class ``Levels``) with their
       ``elevation`` among the properties.
     - ``class``: the object's ``category``, else the Revit category the bundle has for the
       applicationId, else the object's ``speckle_type``. Categorical.
@@ -232,7 +232,7 @@ def read_speckle(
       (``bimpolars.properties.properties_series``), the bundle's eav ``path`` column:
       ``properties.elementId`` is directly in the object's property bag,
       ``properties.Parameters.Instance Parameters.Dimensions.Volume`` in a group of it, and
-      ``object.family`` (``OBJECT_SET``) is one of the object's own fields. ``name`` is the
+      ``object.family`` is one of the object's own fields. ``name`` is the
       object's ``name``, else the bundle's. With a
       bundle, the eav values (type parameters included, instance values winning) fill the
       rows the objects leave bare, such as the instances. The bundle types a value per path:
@@ -241,7 +241,7 @@ def read_speckle(
       builds the objects with a number for every value that reads as one), so that a Mark
       ``"129"`` stays text next to ``"104A"``. ``name`` and ``category`` are text in any
       case. A value keeps the unit Revit states for its parameter (the eav ``unit`` column:
-      lengths in millimetres, areas in square metres, volumes in cubic metres); it is not
+      lengths in millimeters, areas in square meters, volumes in cubic meters); it is not
       scaled to the model unit.
     - ``native_geom``: null.
     - ``mesh``: ``bimpolars.MESH_DTYPE`` in model units, faces sorted by style; ``bbox``
@@ -262,7 +262,7 @@ def read_speckle(
       definition, has no mesh.
 
     The CRS is a plain engineering CRS in the root's ``units``, else the bundle's, else the
-    unit most of the meshes name, else metres: the model's own coordinates. A Revit model's
+    unit most of the meshes name, else meters: the model's own coordinates. A Revit model's
     geolocation is never used.
 
     Args:
