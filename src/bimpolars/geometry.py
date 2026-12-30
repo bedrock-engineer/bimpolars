@@ -12,13 +12,15 @@ type of its own and is in the BIM CRS of the others.
 that bimpolars registers with polars the way geopolars registers its own, named
 ``geomesh.mesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
 storage, ``MESH_DTYPE``, mirrors a glTF mesh placed by one node: a ``matrix`` from the mesh's
-own coordinates into the CRS, and glTF primitives with float32 positions.
+own coordinates into the CRS, and glTF primitives with float32 positions. A ``mesh`` column
+that follows the geomesh spec can also have fields for textures and colours, which bimpolars
+keeps.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import geopolars as geo
@@ -91,6 +93,11 @@ float32: the relative-to-centre step of glTF and 3D Tiles. Apply it as ``M @ (x,
 with ``M = np.asarray(matrix).reshape(4, 4).T``, or use ``bimpolars.mesh.mesh_arrays``, which
 gives every vertex in the CRS. A row is one flat node: its matrix goes straight into the CRS,
 so a filtered or joined frame keeps every element in place.
+
+These are the fields that every geomesh has. A ``mesh`` column can have more of them, for the look
+of a mesh: normals, texture coordinates and textures, vertex colours (the optional fields of the
+geomesh spec, or fields of a later version). bimpolars finds the fields by name and keeps the
+others as they are.
 """
 
 MESH_EXTENSION = "geomesh.mesh"
@@ -98,9 +105,6 @@ MESH_EXTENSION = "geomesh.mesh"
 
 Named after its spec, https://bedrock-engineer.github.io/geomesh/, because the type fits any mesh
 with a CRS, not only a building's."""
-
-OLD_MESH_EXTENSION = "bimpolars.mesh"
-"""The name of the same type up to bimpolars 0.2, which files written with it still have."""
 
 
 class Mesh(pl.datatypes.BaseExtension):
@@ -110,8 +114,9 @@ class Mesh(pl.datatypes.BaseExtension):
     imported, with GeoArrow-style metadata ``{"crs": <PROJJSON>}`` like a geopolars column. The
     CRS survives every polars operation and a Parquet round trip, and ``polars.concat`` refuses
     meshes in different CRSs, as it does geopolars columns. Read the fields through the storage:
-    ``pl.col("mesh").ext.storage().struct.field("matrix")``. The type stores positions as they
-    are given; it is ``read_ifc`` and ``read_speckle`` that round them to 0.01 mm.
+    ``pl.col("mesh").ext.storage().struct.field("matrix")``. The storage of a column from another
+    source can have more fields than ``MESH_DTYPE``, such as those for textures. The type stores
+    positions as they are given; it is ``read_ifc`` and ``read_speckle`` that round them to 0.01 mm.
 
     Args:
         crs (str | None): The CRS text (``bimpolars.crs.crs_text``), or None for no CRS.
@@ -121,20 +126,18 @@ class Mesh(pl.datatypes.BaseExtension):
         super().__init__(name=MESH_EXTENSION, storage=MESH_DTYPE, metadata=_crs_metadata(crs))
 
 
-def _crs_metadata(crs: str | None) -> str | None:
-    """The extension metadata that names a CRS, as one text per CRS."""
-    if crs is None:
-        return None
-    # PROJJSON goes in as the object it is, as geopolars writes it; the text of crs_text is
-    # compact and ordered, so one CRS always gives one metadata text
-    value = json.loads(crs) if crs.startswith("{") else crs
-    return json.dumps({"crs": value}, separators=(",", ":"))
+def _crs_metadata(crs: str | None, others: Mapping[str, Any] | None = None) -> str | None:
+    """The extension metadata that names a CRS, as one text per CRS, next to any other keys."""
+    metadata: dict[str, Any] = {}
+    if crs is not None:
+        # PROJJSON goes in as the object it is, as geopolars writes it; the text of crs_text is
+        # compact and ordered, so one CRS always gives one metadata text
+        metadata["crs"] = json.loads(crs) if crs.startswith("{") else crs
+    metadata |= {key: value for key, value in sorted((others or {}).items()) if key != "crs"}
+    return json.dumps(metadata, separators=(",", ":")) if metadata else None
 
 
 pl.register_extension_type(MESH_EXTENSION, Mesh)
-# A column read under the old name is a Mesh that keeps that name, so its dtype differs from
-# geometry_dtype's and frame.with_bim_crs (read_parquet, concat) gives it the new one
-pl.register_extension_type(OLD_MESH_EXTENSION, Mesh)
 
 BIM_CRS_COLUMNS: tuple[str, ...] = (BBOX_COLUMN, FOOTPRINT_COLUMN, LIGHTBIM_COLUMN, MESH_COLUMN)
 """The geometry columns in the BIM CRS; their dtypes carry it."""
@@ -178,6 +181,109 @@ def geometry_dtype(column: str, crs: str | None) -> pl.DataType:
     return dtype
 
 
+def labelled_dtype(column: str, dtype: pl.DataType, crs: str | None) -> pl.DataType:
+    """The dtype a geometry column gets when ``labelled`` puts a CRS on it.
+
+    That of ``geometry_dtype``, except that a ``mesh`` keeps what its own dtype has besides the
+    fields of ``MESH_DTYPE`` and the CRS: the fields of textures and colours, and the other keys
+    of its metadata, such as ``images``, the location of the table with the textures' images.
+
+    Args:
+        column (str): A column of ``GEOMETRY_TYPES``.
+        dtype (pl.DataType): The dtype the column has.
+        crs (str | None): The CRS text, or None for no CRS.
+
+    Returns:
+        pl.DataType: The dtype, its ``mesh`` fields in the order and the list types of
+        ``MESH_DTYPE``, with the others after them.
+
+    Raises:
+        TypeError: If a ``mesh`` lacks a field of ``MESH_DTYPE`` or has one of another type.
+    """
+    if column != MESH_COLUMN:
+        return geometry_dtype(column, crs)
+    storage: Any = dtype
+    others: Mapping[str, Any] = {}
+    if isinstance(dtype, pl.datatypes.BaseExtension):
+        storage, others = dtype.ext_storage(), extension_metadata(dtype)
+    result: pl.DataType = Mesh.ext_from_params(
+        MESH_EXTENSION,
+        _merged(MESH_DTYPE, storage, MESH_COLUMN, complete=True),
+        _crs_metadata(crs, others),
+    )
+    return result
+
+
+def shared_mesh_dtype(dtypes: Sequence[pl.DataType]) -> pl.DataType:
+    """The dtype that holds the meshes of several ``mesh`` columns in one CRS.
+
+    Args:
+        dtypes (Sequence[pl.DataType]): The dtypes, each from ``labelled_dtype`` with the same CRS.
+
+    Returns:
+        pl.DataType: A ``Mesh`` with every field and every metadata key that one of them has.
+
+    Raises:
+        TypeError: If a field has different types.
+        ValueError: If a metadata key has different values, such as two locations of ``images``.
+    """
+    first: Any
+    first, *rest = dtypes
+    storage, metadata = first.ext_storage(), extension_metadata(first)
+    for dtype in rest:
+        storage = _merged(storage, dtype.ext_storage(), MESH_COLUMN)  # type: ignore[attr-defined]
+        for key, value in extension_metadata(dtype).items():
+            if metadata.setdefault(key, value) != value:
+                raise ValueError(
+                    f"the {MESH_COLUMN} columns name different {key}, {metadata[key]!r} and "
+                    f"{value!r}, and one column has one"
+                )
+    result: pl.DataType = Mesh.ext_from_params(
+        MESH_EXTENSION, storage, _crs_metadata(crs_label(first), metadata)
+    )
+    return result
+
+
+def _merged(first: Any, second: Any, path: str, *, complete: bool = False) -> Any:
+    """The dtype with the fields of both: those of ``first``, then what only ``second`` has.
+
+    Fields are matched by name, and a list may be of any kind (DuckDB writes an Array as a List);
+    ``first`` decides the order and the kind. ``complete`` refuses a ``second`` without all fields
+    of ``first``.
+    """
+    if first == second or second == pl.Null:
+        return first
+    if first == pl.Null:
+        return second
+    if isinstance(first, pl.Struct) and isinstance(second, pl.Struct):
+        fields = {field.name: field.dtype for field in first.fields}
+        others = {field.name: field.dtype for field in second.fields}
+        missing = [name for name in fields if name not in others]
+        if complete and missing:
+            raise TypeError(f"the {path} column has no {', '.join(missing)}: it is no geomesh")
+        for name, dtype in others.items():
+            fields[name] = (
+                _merged(fields[name], dtype, f"{path}.{name}", complete=complete)
+                if name in fields
+                else dtype
+            )
+        return pl.Struct(fields)
+    lists = (pl.List, pl.Array)
+    if isinstance(first, lists) and isinstance(second, lists):
+        sizes = {dtype.size for dtype in (first, second) if isinstance(dtype, pl.Array)}
+        if len(sizes) < 2:
+            inner = _merged(first.inner, second.inner, path, complete=complete)
+            return pl.Array(inner, first.size) if isinstance(first, pl.Array) else pl.List(inner)
+    raise TypeError(f"{path} must be {first}, not {second}")
+
+
+def extension_metadata(dtype: pl.DataType | None) -> dict[str, Any]:
+    """The metadata of an extension dtype, parsed; empty for a dtype without any."""
+    text = dtype.ext_metadata() if isinstance(dtype, pl.datatypes.BaseExtension) else None
+    metadata: dict[str, Any] = json.loads(text) if text else {}
+    return metadata
+
+
 def crs_label(dtype: pl.DataType | None) -> str | None:
     """The CRS a geopolars dtype names, as text.
 
@@ -188,12 +294,7 @@ def crs_label(dtype: pl.DataType | None) -> str | None:
         str | None: The CRS as compact JSON text when it is PROJJSON and as written otherwise,
         or None for a dtype that is no geopolars type or names no CRS.
     """
-    if not isinstance(dtype, pl.datatypes.BaseExtension):
-        return None
-    metadata = dtype.ext_metadata()
-    if metadata is None:
-        return None
-    crs = json.loads(metadata).get("crs")
+    crs = extension_metadata(dtype).get("crs")
     if crs is None:
         return None
     return crs if isinstance(crs, str) else crs_text(crs)
@@ -210,7 +311,8 @@ def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
     Takes the column as it is, or as bimpolars kept it before geopolars: ISO WKB in a
     ``Binary`` column (``footprint``, ``lightbim``, ``geog``) or a plain six-field Struct
     (``bbox``). A geopolars column gets ``crs`` as its label in place of its own: nothing
-    moves, as with ``bimpolars.set_crs``.
+    moves, as with ``bimpolars.set_crs``. A ``mesh`` keeps the fields that ``MESH_DTYPE`` does not
+    have (``labelled_dtype``).
 
     Args:
         frame (pl.DataFrame): The frame that has the column.
@@ -223,7 +325,7 @@ def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
     Raises:
         TypeError: If the column holds something else.
     """
-    target = geometry_dtype(column, crs)
+    target: Any = labelled_dtype(column, frame.schema[column], crs)
     name = GEOMETRY_TYPES[column].__name__
     dtype: Any = frame.schema[column]
     expression = pl.col(column)
@@ -231,14 +333,12 @@ def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
         expression = expression.ext.storage()
         dtype = dtype.ext_storage()
     if column == MESH_COLUMN:
-        if dtype != MESH_DTYPE:
-            raise TypeError(
-                f"the {column} column must be a bimpolars.Mesh or bimpolars.MESH_DTYPE, not "
-                f"{dtype}; a mesh of an older layout comes back from bimpolars.read_parquet"
-            )
+        if dtype != target.ext_storage():
+            # strict=False matches the fields of a Struct by name
+            expression = expression.cast(target.ext_storage(), strict=False)
         return expression.ext.to(target).alias(column)
     if column == BBOX_COLUMN:
-        if dtype != target.ext_storage():  # type: ignore[attr-defined]
+        if dtype != target.ext_storage():
             raise TypeError(f"the {column} column must be a geopolars {name}, not {dtype}")
         return expression.ext.to(target).alias(column)
     if dtype == pl.Binary:
@@ -250,7 +350,7 @@ def labelled(frame: pl.DataFrame, column: str, crs: str | None) -> pl.Expr:
             pl.Series([_EMPTY_MULTIPOLYGON_Z] * len(_EMPTY_POLYGONS), dtype=pl.Binary),
         )
         return geo.from_wkb(expression, GEOMETRY_TYPES[column], crs=crs).alias(column)
-    if dtype == target.ext_storage():  # type: ignore[attr-defined]
+    if dtype == target.ext_storage():
         return expression.ext.to(target).alias(column)
     raise TypeError(
         f"the {column} column must be a geopolars {name} or ISO WKB in a Binary column, not {dtype}"
@@ -364,7 +464,7 @@ def as_wkb(frame: pl.DataFrame) -> pl.DataFrame:
 
     For the code that works on coordinates with shapely and numpy: ``footprint``, ``lightbim``
     and ``geog`` become ISO WKB in ``Binary`` columns, ``bbox`` its six-field Struct and
-    ``mesh`` its ``MESH_DTYPE`` Struct, all without their CRS. ``labelled`` turns them back.
+    ``mesh`` its Struct, all without their CRS. ``labelled`` turns them back.
 
     Args:
         frame (pl.DataFrame): A frame with geopolars geometry columns.

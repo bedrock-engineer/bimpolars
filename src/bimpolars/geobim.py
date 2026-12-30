@@ -41,7 +41,6 @@ from bimpolars.crs import (
 from bimpolars.features import _clamp_xy
 from bimpolars.frame import (
     BBOX_DTYPE,
-    CRS_COLUMN,
     NATIVE_GEOM_DTYPE,
     SWEEP_DTYPE,
     bim_crs,
@@ -60,7 +59,7 @@ from bimpolars.geometry import (
     labelled,
 )
 from bimpolars.lightbim import QA_DTYPE
-from bimpolars.mesh import mesh_arrays, placed_meshes
+from bimpolars.mesh import mesh_arrays, placed_meshes, row_bounds
 
 WKB_COLUMNS: tuple[str, ...] = tuple(
     column for column in BIM_CRS_COLUMNS if column not in (BBOX_COLUMN, MESH_COLUMN)
@@ -277,8 +276,6 @@ def set_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
             f"a mesh cannot be in {parsed.name!r}: its matrices place metres, and no viewer "
             "draws a mesh in degrees"
         )
-    if CRS_COLUMN in frame.columns:
-        frame = frame.drop(CRS_COLUMN)
     frame = with_bim_crs(frame, crs_text(projjson))
     bim_crs_text(frame)
     return frame
@@ -348,7 +345,7 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         TypeError: If ``native_geom`` is not ``NATIVE_GEOM_DTYPE`` and the transformation is affine.
         TypeError: If ``lightbim_qa`` is not ``bimpolars.lightbim.QA_DTYPE``.
     """
-    bim_crs_text(bimdf)
+    bimdf = with_bim_crs(bimdf, bim_crs_text(bimdf))
     if not len(bimdf):
         parsed, projjson = resolve_crs(crs)
         _check_3d(parsed)
@@ -362,7 +359,8 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         matrix = _affine_matrix(transformer, source, target, frame)
     if "mesh" in frame.columns:
         mesh, bbox = _transform_meshes(frame["mesh"], transformer, source, target, matrix)
-        columns.append(mesh)
+        # back in its own dtype, so that the images of its textures keep their location
+        columns.append(mesh.ext.to(bimdf.schema["mesh"]))
         if "bbox" in frame.columns:
             columns.append(bbox)
     elif "bbox" in frame.columns:
@@ -786,9 +784,9 @@ def _fitted_meshes(
 ) -> pl.DataFrame:
     """Moves meshes by one matrix per element, fitted where the element is; see the caller."""
     arrays = mesh_arrays(meshes)
-    starts = arrays.vertex_offsets[:-1]
-    low = np.minimum.reduceat(arrays.vertices, starts)
-    high = np.maximum.reduceat(arrays.vertices, starts)
+    low, high = row_bounds(arrays)
+    empty = np.isnan(low)
+    low[empty] = high[empty] = old[:, :3, 3][empty]  # a mesh without vertices: its origin
     centre = (low + high) / 2
     least = 1.0 / source.axis_info[0].unit_conversion_factor  # a metre, in the source unit
     half = np.maximum((high - low) / 2, least)

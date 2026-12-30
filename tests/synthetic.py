@@ -18,7 +18,7 @@ from bimpolars import (
     properties_series,
     set_crs,
 )
-from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes, mesh_arrays
+from bimpolars.mesh import SourceMesh, Style, mesh_arrays, mesh_frame
 
 BOX_FACES = [
     [0, 1, 2],
@@ -172,8 +172,18 @@ def stored(meshes: list[dict[str, Any] | None], *, unit: float = 0.001) -> pl.Da
     is the metres per unit of the CRS the vertices are in: millimetres, as in :func:`model`, by
     default.
     """
-    authored = pl.Series("mesh", meshes, dtype=LAYOUT_3_MESH_DTYPE)
-    return layout_3_meshes(authored, unit=unit)
+    present = [
+        SourceMesh(
+            np.array(mesh["vertices"], dtype=np.float64).reshape(-1, 3),
+            np.array(mesh["faces"], dtype=np.uint32).reshape(-1, 3),
+            [(Style(s["name"], tuple(s["rgba"])), s["face_count"]) for s in mesh["styles"]],
+        )
+        for mesh in meshes
+        if mesh is not None
+    ]
+    order = iter(range(len(present)))
+    rows = [None if mesh is None else next(order) for mesh in meshes]
+    return mesh_frame(present, unit=unit)[pl.Series(rows, dtype=pl.UInt32)]
 
 
 def linear(rgba: list[float]) -> list[float]:
