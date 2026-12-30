@@ -289,8 +289,8 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
 
     One pyproj transformation from the BIM CRS to ``crs`` moves every coordinate of the
     geometry columns together, and ``crs`` becomes the CRS of their dtypes: the ``mesh``, the
-    columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``), and ``elevation``, the level of
-    each storey, taken at the plan centre of the model. ``bbox`` is recomputed from the moved
+    columns of ``WKB_COLUMNS`` (``footprint`` and ``lightbim``). ``properties`` stay as the
+    source gives them, the ``elevation`` of a storey included. ``bbox`` is recomputed from the moved
     meshes; a frame without a ``mesh`` column gets the axis-aligned bounds of the moved corners
     of each box instead, which still covers the moved geometry (loosely, under a rotation). The
     model's length unit becomes the target's: a model in millimetres moved to EPSG:7415 is in
@@ -368,8 +368,6 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
     elif "bbox" in frame.columns:
         bbox = _transform_bboxes(frame["bbox"], transformer)
         columns.append(bbox)
-    if "elevation" in frame.columns:
-        columns.append(_transform_elevations(frame, transformer))
     for name in WKB_COLUMNS:
         if name in frame.columns:
             moved = _transform_wkb(frame[name], transformer)
@@ -852,22 +850,6 @@ def _bbox_series(bounds: pl.DataFrame) -> pl.Series:
         .otherwise(pl.struct(*_BBOX_FIELDS))
         .alias("bbox")
     )["bbox"].cast(BBOX_DTYPE)
-
-
-def _transform_elevations(frame: pl.DataFrame, transformer: _Transformation) -> pl.Series:
-    """Moves the ``elevation`` levels as points at the plan centre of the model."""
-    elevation = frame["elevation"].cast(pl.Float64)
-    values = elevation.to_numpy()
-    present = np.flatnonzero(elevation.is_not_null().to_numpy())
-    if len(present) == 0:
-        return elevation
-    centre = _extent(frame, 0.0)[0]
-    points = np.column_stack(
-        [np.full(len(present), centre[0]), np.full(len(present), centre[1]), values[present]]
-    )
-    moved = np.full(len(elevation), np.nan)
-    moved[present] = _transform_points(transformer, points)[:, 2]
-    return pl.Series("elevation", moved, dtype=pl.Float64).fill_nan(None)
 
 
 def _transform_wkb(wkb: pl.Series, transformer: _Transformation) -> pl.Series:

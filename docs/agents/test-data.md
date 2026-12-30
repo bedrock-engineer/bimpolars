@@ -44,14 +44,12 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   `MultiPolygon Z` (a console whose two parts touch along an edge, up to rounding).
 - `sixty5_O-S1-BWK-BIM-architectural.ifc`: 343 MB, `slow`. ArchiCAD export: 16,784 products
   (16,760 with a mesh), 1,671,713 triangles, 191 property sets (one per library part) with
-  35,068 distinct properties, plus the `attributes` set. The dense `properties` Struct is
-  35,068 columns of 16,784 rows, about 5.5 GB in memory (String columns cost 16 bytes per row
-  whether null or not), so `read_ifc` peaks near 8 GB and takes two minutes (5.4 minutes in a
-  4-CPU cloud container); without that column it needs 2.5 GB and 85 s. `native_geom`: 2694
+  35,068 distinct properties, plus the `attributes` set. A row has 169
+  of them on average (2.84 million values). `read_ifc` peaks at 3.2 GB and takes 65 s in a
+  4-CPU cloud container; the Parquet file is 5.1 MB and takes 0.2 GB in memory once read. `native_geom`: 2694
   sweeps on 2681 rows (all 948 IfcWallStandardCase, 1143 of 4147 IfcCovering; the 6478
-  IfcWall are breps), 1 MB, 12 s of the read; the predefined types 1.3 s. Select the
-  columns you need before filtering such a frame (the layout of `properties`:
-  [frame.md](frame.md)). Footprints take 40 s once `properties` is dropped: 15,896
+  IfcWall are breps), 1 MB, 12 s of the read; the predefined types 1.3 s. The
+  layout of `properties`: [frame.md](frame.md). Footprints take 40 s: 15,896
   `Polygon Z`, 861 `MultiPolygon Z`, 3 empty (two 2-triangle railings and a stair landing).
   Before #64 rounded positions to 0.01 mm it was 1063 `MultiPolygon Z`: 214 of them had
   parts apart by hairline gaps under 1 um (208 window frames); now 1 has, and 77 have parts
@@ -59,8 +57,7 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   nothing 0.1 mm wide. The sliver rule of `plan_outline` (triangles under 1e-9 of the
   extent squared are left out) still matters: without it 739 outlines change by hairlines
   (at most 0.6 mm2), one window splits in two and one comes out invalid (nested shells).
-- `rvt-advanced-sample-arch.ifc`: 5696 elements, 5 storeys; 5734 rows (30 ports with a null
-  `container`, 8 spatial), extent x -107,474..211,591, y -53,399..98,364, z -1829..12,485 mm
+- `rvt-advanced-sample-arch.ifc`: 5696 elements, 5 storeys; 5734 rows (30 ports, 8 spatial), extent x -107,474..211,591, y -53,399..98,364, z -1829..12,485 mm
   in shared coordinates (the survey point), 49 s to read.
 - `rvt-advanced-sample/speckle-v3-objects.parquet` (`data.RVT_SPECKLE_V3_OBJECTS`, 16.7 MB,
   44,452 objects in four versions, each version's root first: arch `d5e5bacdde` 13,194

@@ -5,8 +5,8 @@ extension dtype whose metadata names the column's CRS, one CRS for every row. bi
 the BIM CRS there, also when it is a plain engineering CRS, as compact PROJJSON text
 (``bimpolars.crs.crs_text``): geopolars compares CRSs by their text, so one CRS always gets
 one text. ``bbox``, ``footprint``, ``lightbim`` and ``mesh`` are in the BIM CRS
-(``BIM_CRS_COLUMNS``); ``geog`` is in OGC:CRS84h. ``native_geom`` and ``elevation`` have no
-type of their own and are in the BIM CRS of the others.
+(``BIM_CRS_COLUMNS``); ``geog`` is in OGC:CRS84h. ``native_geom`` has no
+type of its own and is in the BIM CRS of the others.
 
 ``mesh`` is no geopolars type: geopolars has no mesh. It is ``Mesh``, an Arrow extension type
 that bimpolars registers with polars the way geopolars registers its own, named

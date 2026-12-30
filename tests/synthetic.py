@@ -126,20 +126,24 @@ def sweep(
 
 
 def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
-    """A BIM DataFrame from rows with id, class, container, elevation and mesh.
+    """A BIM DataFrame from rows with id, class, parent_id, elevation and mesh.
 
-    A row may also carry ``properties`` (a dict of property sets) and ``native_geom`` (a list
-    of :func:`sweep`); the columns are Null when no row does.
+    A row may also carry ``name``, ``properties`` (a dict of property sets) and ``native_geom``
+    (a list of :func:`sweep`, the column is Null when no row does).
     """
     native_geom = [row.get("native_geom") for row in rows]
     frame = pl.DataFrame(
         [
             pl.Series("id", [row["id"] for row in rows], dtype=pl.String),
-            pl.Series("name", [row.get("name") for row in rows], dtype=pl.String),
+            pl.Series("parent_id", [row.get("parent_id") for row in rows], dtype=pl.String),
             pl.Series("class", [row["class"] for row in rows], dtype=pl.Categorical),
-            properties_series([row.get("properties") or {} for row in rows]),
-            pl.Series("container", [row.get("container") for row in rows], dtype=pl.String),
-            pl.Series("elevation", [row.get("elevation") for row in rows], dtype=pl.Float64),
+            properties_series(
+                [
+                    {"name": row.get("name"), "elevation": row.get("elevation")}
+                    | (row.get("properties") or {})
+                    for row in rows
+                ]
+            ),
             pl.Series(
                 "native_geom",
                 native_geom,
@@ -155,8 +159,8 @@ def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
 
 SPATIAL = [
     {"id": "site", "class": "IfcSite"},
-    {"id": "building", "class": "IfcBuilding", "container": "site"},
-    {"id": "storey", "class": "IfcBuildingStorey", "container": "building", "elevation": 3000.0},
+    {"id": "building", "class": "IfcBuilding", "parent_id": "site"},
+    {"id": "storey", "class": "IfcBuildingStorey", "parent_id": "building", "elevation": 3000.0},
 ]
 
 

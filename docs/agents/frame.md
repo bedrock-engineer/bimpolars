@@ -21,8 +21,8 @@ the `geog` column ([geobim.md](geobim.md)).
   CRS fresh from a reader, and so does `mesh`, a `geometry.Mesh`: bimpolars' own Arrow
   extension type `bedrock.mesh` with the same `{"crs": ...}` metadata (#62). Up to 0.2 it was
   named `bimpolars.mesh`: that name stays registered, and `with_bim_crs` renames it. `geog` always
-  carries OGC:CRS84h (`geometry.GEOG_CRS`). `native_geom` and `elevation` have no CRS of their
-  own and are in the BIM CRS. A frame needs one of the four for its CRS.
+  carries OGC:CRS84h (`geometry.GEOG_CRS`). `native_geom` has no CRS of its
+  own and is in the BIM CRS. A frame needs one of the four for its CRS.
 - One frame, one BIM CRS. `frame.bim_crs_text` is the check every public function runs on
   its frame first (through `bim_crs`, `bim_projjson` or directly): a TypeError for anything
   but a polars DataFrame, and a ValueError for a frame without one of the four columns, with
@@ -49,10 +49,12 @@ the `geog` column ([geobim.md](geobim.md)).
   file; `frame.write_parquet` adds the GeoParquet `geo` entry (GDAL, QGIS, DuckDB) and the
   `bimpolars` entry. marimo shows a BIM DataFrame as any polars frame; `geometry.wkt_of`
   still turns a geometry value into WKT for a `format_mapping`.
-- Parquet layout 4: the CRS is in the dtypes, and the `bimpolars` metadata entry
-  `{"version": 4, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
+- Parquet layout 5: the CRS is in the dtypes, and the `bimpolars` metadata entry
+  `{"version": 5, "columns": {"mesh": {"crs": ...}}}` repeats the mesh's, as GeoParquet 1.1
   does for its columns, for readers that drop Arrow extension types. `footprint`, `lightbim`
-  and `geog` go to disk as `Wkb` and come back as their types. Files of layout 3 (the mesh as
+  and `geog` go to disk as `Wkb` and come back as their types. Files of layout 4 (`name`,
+  `elevation` and `container` columns and a Struct per property set, converted on read by
+  `frame._layout_5_columns`), 3 (the mesh as
   `{vertices, faces, styles}`, converted on read by `mesh.layout_3_meshes`, `bbox` with it),
   2 (`bim_crs` column) and 1 (`{"version": 1, "crs": ...}`) still read.
 
@@ -65,17 +67,30 @@ On the structural model 1,284 of the 2,647 element rows are `IfcOpeningElement` 
 mesh of the void, so glTF and LightBIM filter `class != "IfcOpeningElement"`, and a caller
 filters them out before `simple_features` for a plan of the elements (`simple_features`
 outlines every mesh, openings included, because GeoParquet needs `footprint` null exactly when
-`bbox` is). Such a filter keeps the spatial rows: `simple_features` raises when a row's
-`container` has no row in the frame, rather than silently placing the footprint at the
-element's own level. `container` is null for `IfcDistributionPort` rows (ports hang off their
-element, not a spatial element).
+`bbox` is).
+
+Only `id` and one geometry column are obligatory. `parent_id` is the one row a row is directly
+part of; a link an element can have several of doesn't go in a column.
 
 ## Properties
 
-The inference of property dtypes across rows lives in `src/bimpolars/properties.py`
-(`properties_series`); `read_ifc` and `read_speckle` both use it. The dense `properties` Struct
-of a model with many property sets costs gigabytes (the architectural model in
-[test-data.md](test-data.md)): see #15 before changing its layout.
+`properties` is `PROPERTIES_DTYPE` (`src/bimpolars/properties.py`): a polars Map from the key
+(`name`, `Pset_WallCommon.LoadBearing`) to `{number, boolean, text}`, of which one is filled.
+A row stores only the properties it has. Both readers build it with `properties_series`, or
+from long tables with `_maps`. Read it with `prop` and `unnest_properties`, inside the package
+with `property_rows` (one row per value).
+
+- The keys are Categorical and the texts String on purpose (#15). On the architectural model of
+  [test-data.md](test-data.md) that costs 0.24 GB in memory and reads a property in 1 ms; with
+  String keys 0.5 GB and 9 ms. The Struct per property set it replaced took 5.7 GB.
+- A Map makes no difference between a property that a row lacks and one that is null:
+  `properties_series` leaves nulls out.
+- The level of a storey is the property `elevation` (`ELEVATION_KEY`), in the source's
+  coordinates and unit. `to_crs` leaves all properties as they
+  are. A height that has to move with the CRS belongs in a geometry column.
+- GDAL 3.13 skips a Map with the `large_string` or dictionary keys polars writes ("unhandled
+  type") and reads the rest of the file, so QGIS shows no properties: call `unnest_properties`
+  before writing a layer. DuckDB reads the Map as a `MAP`.
 
 ## Meshes
 

@@ -76,9 +76,7 @@ def geo_metadata(frame: pl.DataFrame) -> dict[str, Any] | None:
     its dtype names, as PROJJSON. When the frame has a ``BBOX_COLUMN`` (a
     ``geopolars.BoxXYZ``), each column in that column's CRS also gets it as its ``covering``
     (the x and y fields: a GeoParquet covering has no z slot) and a ``bbox`` of the whole
-    file. That file ``bbox`` is x and y only as well, on purpose: a footprint lies flat at its
-    storey's elevation, which is often outside the mesh's ``zmin..zmax`` that the column
-    holds, so the mesh's z range would not contain it. A column that ``bbox`` does not cover
+    file, x and y only as well. A column that ``bbox`` does not cover
     (in another CRS, or in a frame without ``bbox``) gets the x and y bounds of its own
     coordinates as the file ``bbox`` and no covering.
 

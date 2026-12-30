@@ -10,6 +10,13 @@ every `IfcProduct`, openings included ([frame.md](frame.md)).
 of `ifcopenshell.util.element.get_predefined_type` (the type's, `ObjectType` for USERDEFINED),
 because the LightBIM class table keys `IfcSlab.BASESLAB` (a raft) on it.
 
+## parent_id
+
+`parent_id` is `ifcopenshell.util.element.get_parent`: the aggregate, the nest, the voided
+element, the host of a filling, else the spatial container. A window that fills an opening
+points to the wall, not to the opening, so that a frame without openings still has every
+parent. The row under `IfcProject` has none, because the project is no product.
+
 ## native_geom
 
 `native_geom` (`frame.NATIVE_GEOM_DTYPE`, a List of `SWEEP_DTYPE`) holds the

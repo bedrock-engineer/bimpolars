@@ -47,7 +47,13 @@ from bimpolars.features import _clamp_xy, plan_outline
 from bimpolars.frame import NATIVE_GEOM_DTYPE, bim_crs_text
 from bimpolars.geometry import LIGHTBIM_COLUMN, geometry_dtype, wkb_values
 from bimpolars.mesh import mesh_arrays
-from bimpolars.properties import ATTRIBUTES_PSET
+from bimpolars.properties import (
+    ATTRIBUTES_PSET,
+    PROPERTIES_COLUMN,
+    PROPERTIES_DTYPE,
+    prop,
+    property_rows,
+)
 
 MEMBERS: tuple[str, ...] = ("curve", "surface", "support", "mass")
 """The kinds of member, which set the geometry of the reduction."""
@@ -97,7 +103,7 @@ a normal within it of vertical belongs to a slab, of horizontal to a wall."""
 _COS_SNAP = math.cos(math.radians(SNAP_ANGLE))
 _COS_UPRIGHT = math.cos(math.radians(ORIENTATION_ANGLE))
 _SIN_FLAT = math.sin(math.radians(ORIENTATION_ANGLE))
-_REQUIRED_COLUMNS = ("class", "mesh", "bbox", "footprint")
+_REQUIRED_COLUMNS = ("mesh", "bbox", "footprint")
 _KEY_SEPARATOR = "."
 
 _Floats = npt.NDArray[np.float64]
@@ -181,13 +187,12 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
     """The LightBIM columns of a frame that has its footprints.
 
     Args:
-        bimdf (pl.DataFrame): A BIM DataFrame with ``class``, ``mesh``, ``bbox`` and the
-            ``footprint`` of ``bimpolars.simple_features``. ``properties`` and ``native_geom``
-            (``bimpolars.NATIVE_GEOM_DTYPE``) are used when present. Keep the ``properties`` sets
-            ``attributes`` (the IFC ``PredefinedType``, which the class table keys rafts on: without
-            it an ``IfcSlab.BASESLAB`` is a floor), the ``Pset_*Common`` sets (``LoadBearing``) and
-            Revit's ``Structural`` parameter when slimming a frame: without them ``load_bearing`` is
-            the table's or null.
+        bimdf (pl.DataFrame): A BIM DataFrame with ``mesh``, ``bbox`` and the ``footprint`` of
+            ``bimpolars.simple_features``. ``class``, ``properties`` and ``native_geom``
+            (``bimpolars.NATIVE_GEOM_DTYPE``) are used when present: without a ``class`` the shape
+            of the mesh decides the member, without the ``attributes.PredefinedType`` property an
+            ``IfcSlab.BASESLAB`` (a raft) is a floor, and without the ``LoadBearing`` properties
+            or Revit's ``Structural`` parameter ``load_bearing`` is the table's or null.
         kind (pl.Expr | None): An expression over the frame that decides the kind of a row ahead of
             the class table and the shape test. It evaluates to a Struct with any of the fields
             ``member``, ``role`` and ``load_bearing``, or to a String ``member``; a null field falls
@@ -426,12 +431,14 @@ def _override(frame: pl.DataFrame, kind: pl.Expr | None) -> pl.DataFrame:
 
 def _table(frame: pl.DataFrame) -> pl.DataFrame:
     """The class table's say per row: class_member, class_role, class_load_bearing, class_skip."""
-    classes = frame["class"].cast(pl.String)
+    classes = (
+        frame["class"].cast(pl.String)
+        if "class" in frame.columns
+        else pl.Series("class", [None] * len(frame), dtype=pl.String)
+    )
     predefined = _predefined_type(frame)
     keys = (
-        classes
-        if predefined is None
-        else pl.when(predefined.is_not_null())
+        pl.when(predefined.is_not_null())
         .then(classes + _KEY_SEPARATOR + predefined)
         .otherwise(classes)
     )
@@ -474,70 +481,52 @@ def _table(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _predefined_type(frame: pl.DataFrame) -> pl.Series | None:
-    """The IFC predefined type per row, from the ``attributes`` property set, if any."""
-    attributes = _property_set(frame, ATTRIBUTES_PSET)
-    if attributes is None or "PredefinedType" not in attributes.to_schema():
-        return None
-    return frame["properties"].struct.field(ATTRIBUTES_PSET).struct.field("PredefinedType")
+def _has_properties(frame: pl.DataFrame) -> bool:
+    """Whether the frame has a ``properties`` column to read."""
+    return frame.schema.get(PROPERTIES_COLUMN) == PROPERTIES_DTYPE
+
+
+def _predefined_type(frame: pl.DataFrame) -> pl.Series:
+    """The IFC predefined type per row, null for a row without one."""
+    if not _has_properties(frame):
+        return pl.Series([None] * len(frame), dtype=pl.String)
+    return frame.select(prop(f"{ATTRIBUTES_PSET}.PredefinedType", "text")).to_series()
 
 
 def _load_bearing(frame: pl.DataFrame) -> pl.Series:
     """Whether the source says a row bears load: IFC ``LoadBearing``, Revit ``Structural``.
 
-    The first set that says it wins, in this order: the ``LoadBearing`` of the IFC ``Pset_``
-    sets (``Pset_WallCommon``), the ``LoadBearing`` of any other set (ArchiCAD and Revit
+    The first property of a row that says it wins, in this order: the ``LoadBearing`` of the IFC
+    ``Pset_`` sets (``Pset_WallCommon``), the ``LoadBearing`` of any other set (ArchiCAD and Revit
     exports carry their own), then Revit's ``Structural`` parameter.
     """
-    candidates: list[tuple[int, pl.Series]] = []
-    if "properties" in frame.columns and isinstance(frame.schema["properties"], pl.Struct):
-        properties = frame["properties"]
-        for field in frame.schema["properties"].fields:
-            if not isinstance(field.dtype, pl.Struct):
-                continue
-            names = field.dtype.to_schema()
-            values = properties.struct.field(field.name)
-            if "LoadBearing" in names:
-                rank = 0 if field.name.startswith("Pset_") else 1
-                candidates.append((rank, _as_boolean(values.struct.field("LoadBearing"))))
-            elif "Structural" in names and field.name.endswith("Structural"):
-                candidates.append((2, _as_boolean(values.struct.field("Structural"))))
-    candidates.sort(key=lambda candidate: candidate[0])  # stable: Struct order within a rank
-    if not candidates:
+    if not _has_properties(frame):
         return pl.Series("sourced", [None] * len(frame), dtype=pl.Boolean)
-    return pl.DataFrame({f"c{i}": c for i, (_, c) in enumerate(candidates)}).select(
-        sourced=pl.coalesce(pl.all())
-    )["sourced"]
-
-
-def _as_boolean(values: pl.Series) -> pl.Series:
-    """Reads a property as a Boolean: a bool, a number (non-zero) or Yes/No text."""
-    if values.dtype == pl.Boolean:
-        return values
-    if values.dtype.is_numeric():
-        return values != 0
-    if values.dtype == pl.String:
-        lowered = values.str.to_lowercase()
-        return pl.select(
-            pl.when(lowered.is_in(["yes", "true", "1"]))
-            .then(True)
-            .when(lowered.is_in(["no", "false", "0"]))
-            .then(False)
-            .otherwise(None)
-            .alias(values.name)
-        ).to_series()
-    return pl.Series(values.name, [None] * len(values), dtype=pl.Boolean)
-
-
-def _property_set(frame: pl.DataFrame, name: str) -> pl.Struct | None:
-    """The dtype of a property set in the ``properties`` Struct, if the frame has it."""
-    if "properties" not in frame.columns:
-        return None
-    dtype = frame.schema["properties"]
-    if not isinstance(dtype, pl.Struct):
-        return None
-    field = dtype.to_schema().get(name)
-    return field if isinstance(field, pl.Struct) else None
+    rows = pl.DataFrame({"row": pl.arange(0, len(frame), dtype=pl.UInt32, eager=True)})
+    lowered = pl.col("text").str.to_lowercase()
+    said = (
+        property_rows(frame[PROPERTIES_COLUMN])
+        .with_columns(pl.col("key").cast(pl.String))
+        .with_columns(
+            rank=pl.when(pl.col("key").str.ends_with(".LoadBearing"))
+            .then(pl.when(pl.col("key").str.starts_with("Pset_")).then(0).otherwise(1))
+            .when(pl.col("key").str.ends_with("Structural.Structural"))
+            .then(2),
+            # a bool, a number (non-zero) or Yes/No text
+            sourced=pl.coalesce(
+                "boolean",
+                pl.col("number") != 0,
+                pl.when(lowered.is_in(["yes", "true", "1"]))
+                .then(True)
+                .when(lowered.is_in(["no", "false", "0"]))
+                .then(False),
+            ),
+        )
+        .drop_nulls(["rank", "sourced"])
+        .sort("rank", maintain_order=True)
+        .unique("row", keep="first", maintain_order=True)
+    )
+    return rows.join(said, on="row", how="left", maintain_order="left")["sourced"]
 
 
 def _sweeps(frame: pl.DataFrame) -> list[dict[str, Any] | None] | None:
