@@ -229,12 +229,12 @@ def _(bim, math, mo, pyproj, bim_crs):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## BIM to simple features
+    ## Meshes to footprints, lines and planes
 
-    bimpolars' `simple_features` gives every element two simple features next to its mesh:
+    bimpolars gives every element two simpler shapes next to its mesh:
 
-    - `footprint`: the outline of its mesh in plan, at the level of its storey
-    - `lightbim`: the structural-analysis reduction of [LightBIM](https://github.com/bedrock-engineer/bimpolars): the axis of a column, beam or pile as a `LINESTRING Z`, the midplane of a slab or wall and the bearing plane of a footing as a `POLYGON Z`
+    - `with_footprint` adds `footprint`: the outline of its mesh in plan, at the bottom of the element
+    - `with_lightbim` adds `lightbim`: the structural-analysis reduction of [LightBIM](https://github.com/bedrock-engineer/bimpolars): the axis of a column, beam or pile as a `LINESTRING Z`, the midplane of a slab or wall and the bearing plane of a footing as a `POLYGON Z`
 
     `lightbim_kind` says what each member is, and `lightbim_qa` how its reduction was found: from the extrusion in the IFC (`native_geom`, with cuts ignored) or from the mesh, and how far the mesh lies from it. `with_geog` adds `geog`, the footprint in OGC:CRS84h.
 
@@ -294,7 +294,7 @@ def _(ifc, mo, model, pl):
 
 @app.cell(hide_code=True)
 def _(bimdf, bim, pl, bim_crs):
-    sixty5 = bim.with_geog(bim.simple_features(bim.set_crs(bimdf, bim_crs), lightbim=True))
+    sixty5 = bim.with_lightbim(bim.with_geog(bim.with_footprint(bim.set_crs(bimdf, bim_crs))))
     sixty5.filter(pl.col("lightbim").is_not_null()).group_by(
         "class",
         member=pl.col("lightbim_kind").struct.field("member"),
@@ -581,7 +581,7 @@ def _(bim, earcut, geometries, np, pl, shapely):
         """A model with its LightBIM features as meshes: lines as bars, polygons as triangles.
 
         Args:
-            bimdf: A DataFrame with the lightbim column of bim.simple_features(..., lightbim=True).
+            bimdf: A DataFrame with the lightbim column of bim.with_lightbim.
             bar_width: The width of a bar in meters.
 
         Returns:

@@ -92,7 +92,7 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   0.7 s. mep: 8629 rows (7294 + 1331 bundle-only: 1045 wires, 187 circuits, 45 duct systems,
   33 walls, 8 conduit runs, 6 piping systems, 7 rooms and separations; + 4 levels), 6942
   meshes, 420,077 faces, 30 styles, 91 sets with 1098 fields (58 MB), 3.4 s;
-  `simple_features` 7 s; six conceptual masses (`Mass`, geometry of their own) lie up to 77 m
+  `with_footprint` 7 s; six conceptual masses (`Mass`, geometry of their own) lie up to 77 m
   west and 122 m south of the building, whose other elements span x -19.4..53.1 m, y
   -13.7..41.9 m. IFC: 5574 rows (5569 elements + 5 levels), 5512 with a mesh; the bundle has
   no `category`, so `class` is the `InstanceProxy` type or null. Text that reads as a number

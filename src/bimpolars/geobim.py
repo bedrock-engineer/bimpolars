@@ -476,7 +476,7 @@ def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
     ``bimpolars.geoparquet.geo_metadata`` makes it the primary geometry column of the
     written GeoParquet, with ``bimpolars.crs.CRS84H`` as its CRS. The model keeps its own
     CRS and its ``footprint`` next to it, and ``to_crs`` leaves ``geog`` as it is;
-    ``bimpolars.simple_features`` drops it when it computes the footprints again, so run
+    ``bimpolars.with_footprint`` drops it when it computes the footprints again, so run
     ``with_geog`` after it.
 
     The transformation is the one ``to_crs`` applies for ``"OGC:CRS84h"``, through the base
@@ -487,7 +487,7 @@ def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
 
     Args:
         bimdf (pl.DataFrame): The model with its ``footprint`` column (see
-            ``bimpolars.simple_features``), in one georeferenced CRS: the georeferenced BIM CRS of
+            ``bimpolars.with_footprint``), in one georeferenced CRS: the georeferenced BIM CRS of
             ``georeferenced_bim_crs``, set with ``set_crs``, or any CRS pyproj can transform to WGS
             84.
 
@@ -503,7 +503,7 @@ def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
     frame = bimdf
     if "footprint" not in frame.columns:
         raise ValueError(
-            "with_geog needs the footprint column: add it with bimpolars.simple_features first"
+            "with_geog needs the footprint column: add it with bimpolars.with_footprint first"
         )
     if not len(frame):
         empty = pl.Series(GEOG_COLUMN, [], dtype=geometry_dtype(GEOG_COLUMN, GEOG_CRS))

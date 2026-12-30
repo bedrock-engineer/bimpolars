@@ -159,35 +159,32 @@ of thousands of different properties.
 
 ## Footprints and LightBIM
 
-### simple_features
+### with_footprint
 
 ```python
-simple_features(bimdf, *, lightbim=False, kind=None)
+with_footprint(bimdf)
 ```
 
-Adds the plan footprint of every row
-with a mesh, and with `lightbim=True` the three columns of
-[LightBIM](../guides/lightbim.md):
-
-- `footprint`: the outline of the mesh in plan, the union of its triangles projected to the
-  XY plane, as a `geopolars.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
-  lying flat at the lowest z of the mesh. Holes and separate parts survive. A
-  mesh with no plan area (all triangles vertical) gets `MULTIPOLYGON Z EMPTY`; a row
-  without a mesh gets null.
-  Every mesh is outlined, an `IfcOpeningElement`'s void included: filter openings out first
-  for a plan of the elements.
+Adds `footprint`: the outline of every mesh in plan, the union of its triangles projected to
+the XY plane, as a `geopolars.MultiPolygonXYZ` in the BIM CRS (one part for most elements),
+lying flat at the lowest z of the mesh. Holes and separate parts survive. A mesh with no plan
+area (all triangles vertical) gets `MULTIPOLYGON Z EMPTY`; a row without a mesh gets null.
+Every mesh is outlined, an `IfcOpeningElement`'s void included: filter openings out first for a
+plan of the elements. A `geog` column is dropped, because it was made from the previous
+footprints.
 
 For shapely, decode the column with
 `bimpolars.geometry.geometries(bimdf["footprint"])`.
 
-### lightbim_features
+### with_lightbim
 
 ```python
-bimpolars.lightbim.lightbim_features(bimdf, *, kind=None)
+with_lightbim(bimdf, *, kind=None)
 ```
 
-The LightBIM columns on their own,
-for a frame that has its footprints. The class table is `bimpolars.lightbim.CLASSES`.
+Adds `lightbim`, `lightbim_kind` and `lightbim_qa`: every element as a line or a plane, for
+structural analysis. The class table is `bimpolars.lightbim.CLASSES`, and `kind` an expression
+that decides ahead of it. See [LightBIM](../guides/lightbim.md).
 
 ### plan_outline
 

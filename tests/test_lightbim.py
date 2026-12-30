@@ -12,12 +12,12 @@ import pytest
 import shapely
 
 from bimpolars import (
-    FEATURE_COLUMNS,
     LIGHTBIM_COLUMNS,
     data,
     prop,
     read_parquet,
-    simple_features,
+    with_footprint,
+    with_lightbim,
     write_parquet,
 )
 from bimpolars.frame import MODEL_COLUMNS
@@ -32,7 +32,7 @@ PROXY = "IfcBuildingElementProxy"
 
 def reduce(rows: list[dict[str, Any]], **kwargs: Any) -> pl.DataFrame:
     """The LightBIM columns of the element rows, unnested, keyed by id."""
-    bimdf = simple_features(model([*SPATIAL, *rows]), lightbim=True, **kwargs)
+    bimdf = with_lightbim(model([*SPATIAL, *rows]), **kwargs)
     return bimdf.tail(len(rows)).select(
         "id",
         "lightbim",
@@ -73,9 +73,9 @@ def plane_area(geom: Any) -> float:
 def test_columns_and_dtypes() -> None:
     column = {"id": "c", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
-    bimdf = simple_features(model([*SPATIAL, column]), lightbim=True)
+    bimdf = with_lightbim(model([*SPATIAL, column]))
     frame = bimdf
-    assert frame.columns == [*MODEL_COLUMNS, *FEATURE_COLUMNS, *LIGHTBIM_COLUMNS]
+    assert frame.columns == [*MODEL_COLUMNS, *LIGHTBIM_COLUMNS]
     assert isinstance(frame.schema["lightbim"], LIGHTBIM_DTYPE)
     assert crs_label(frame.schema["lightbim"]) == crs_label(frame.schema["bbox"])
     assert frame.schema["lightbim_kind"] == KIND_DTYPE
@@ -90,7 +90,7 @@ def test_columns_and_dtypes() -> None:
     qa = frame["lightbim_qa"][3]
     assert qa["rule"] == "class" and qa["source"] == "mesh"
     assert qa["deviation"] == pytest.approx(math.hypot(250, 400))
-    twice = simple_features(bimdf, lightbim=True)
+    twice = with_lightbim(bimdf)
     assert twice.columns == frame.columns and twice.equals(bimdf)
 
 
@@ -296,8 +296,8 @@ def test_the_kind_expression_wins() -> None:
         reduce([block], kind=pl.struct(kind=pl.lit("curve")))
     with pytest.raises(TypeError, match="Struct"):
         reduce([block], kind=pl.lit(1))
-    with pytest.raises(ValueError, match="lightbim=True"):
-        simple_features(model(SPATIAL), kind=pl.lit("mass"))
+    with pytest.raises(ValueError, match="needs the mesh column"):
+        with_lightbim(model(SPATIAL).drop("mesh"))
 
 
 def test_classes_that_are_no_member_and_rows_without_a_mesh_are_null() -> None:
@@ -311,7 +311,7 @@ def test_classes_that_are_no_member_and_rows_without_a_mesh_are_null() -> None:
     # The caller's kind can still make an opening a member
     with_kind = reduce([opening], kind=pl.lit("mass"))
     assert with_kind["member"].to_list() == ["mass"]
-    assert simple_features(model(SPATIAL), lightbim=True)["lightbim"].null_count() == 3
+    assert with_lightbim(model(SPATIAL))["lightbim"].null_count() == 3
 
 
 def test_load_bearing_comes_from_the_properties_else_the_table() -> None:
@@ -354,7 +354,7 @@ def test_lightbim_is_a_geoparquet_geometry(tmp_path: Any) -> None:
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(-1000, -1000, 2800, 1000, 1000, 3200)
-    bimdf = simple_features(model([*SPATIAL, column, slab]), lightbim=True)
+    bimdf = with_lightbim(with_footprint(model([*SPATIAL, column, slab])))
     path = tmp_path / "lightbim.parquet"
     write_parquet(bimdf, path)
     geo = json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY])
@@ -370,7 +370,7 @@ def test_lightbim_is_a_geoparquet_geometry(tmp_path: Any) -> None:
 
 @pytest.fixture(scope="module")
 def sixty5_lightbim(sixty5_structural: pl.DataFrame) -> pl.DataFrame:
-    return simple_features(sixty5_structural, lightbim=True)
+    return with_lightbim(with_footprint(sixty5_structural))
 
 
 def unnested(bimdf: pl.DataFrame) -> pl.DataFrame:
@@ -558,7 +558,7 @@ def rvt_structure() -> pl.DataFrame:
     model = data.RVT_SPECKLE_STR
     objects = bimpolars.version_objects(data.fetch(data.RVT_SPECKLE_V3_OBJECTS), model.version_id)
     bimdf = bimpolars.read_speckle(objects, data.fetch_bundle(model.bundle))
-    return simple_features(bimdf, lightbim=True)
+    return with_lightbim(with_footprint(bimdf))
 
 
 def test_rvt_structure_kinds(rvt_structure: pl.DataFrame) -> None:

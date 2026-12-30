@@ -69,7 +69,7 @@ def read_ifc(
       Items of other kinds (breps, revolved or tapered sweeps) and profiles this reader cannot
       outline are left out, so the list can describe part of a body; null when there is
       nothing to list. The LightBIM
-      reduction (``bimpolars.simple_features`` with ``lightbim=True``) takes the axis or
+      reduction (``bimpolars.with_lightbim``) takes the axis or
       midplane of a member from it.
     - ``mesh``: a ``bimpolars.Mesh``, one primitive per surface style. A primitive's material is
       named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;

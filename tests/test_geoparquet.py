@@ -10,7 +10,7 @@ import pyproj
 import pytest
 import shapely
 
-from bimpolars import bim_crs, read_parquet, simple_features, write_parquet
+from bimpolars import bim_crs, read_parquet, with_footprint, write_parquet
 from bimpolars.crs import CRS84H
 from bimpolars.frame import METADATA_KEY, bim_projjson
 from bimpolars.geometry import GEOG_CRS, crs_label, from_geometries
@@ -31,7 +31,7 @@ def small() -> pl.DataFrame:
     column["mesh"] = box(10, 20, 3200, 510, 820, 6000)
     slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(-1000, -1000, 2800, 1000, 1000, 3200)
-    return simple_features(model([*SPATIAL, column, slab]))
+    return with_footprint(model([*SPATIAL, column, slab]))
 
 
 def test_a_frame_without_geometry_has_no_geo_metadata(small: pl.DataFrame) -> None:
