@@ -18,7 +18,6 @@ import pytest
 import trimesh
 
 from bimpolars import (
-    bim_crs,
     element_meshes_glb,
     engineering_crs,
     set_crs,
@@ -269,19 +268,6 @@ def test_element_meshes_glb_checks_its_input() -> None:
     bimdf = model(SPATIAL)
     with pytest.raises(ValueError, match="mesh"):
         element_meshes_glb(bimdf.drop("mesh"))
-    slab = model([{"id": "slab", "class": "IfcSlab", "mesh": box(0, 0, 0, 1, 1, 1)}])
-    no_colour = pl.field("material").struct.with_fields(
-        pl.lit(None, dtype=pl.Array(pl.Float32, 4)).alias("base_color")
-    )
-    uncoloured = (
-        pl.col("mesh")
-        .ext.storage()
-        .struct.with_fields(
-            pl.field("primitives").list.eval(pl.element().struct.with_fields(no_colour))
-        )
-    )
-    with pytest.raises(ValueError, match="base_color"):
-        element_meshes_glb(set_crs(slab.with_columns(uncoloured), bim_crs(slab)))
 
 
 def test_a_mesh_is_checked_when_it_is_stored() -> None:

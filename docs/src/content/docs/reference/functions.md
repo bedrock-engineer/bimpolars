@@ -104,7 +104,8 @@ concat(bimdfs, *, how="vertical")
 ```
 
 Stacks models in one BIM CRS like `pl.concat` (`how` is `"vertical"`, `"diagonal"` or their
-`_relaxed` variants). Models in different CRSs are refused.
+`_relaxed` variants). Models in different CRSs are refused. If only some models have textures, the
+fields for textures are null in the meshes of the others.
 
 ### write_parquet
 
@@ -121,11 +122,10 @@ keyword arguments go to Polars' `write_parquet`. See [GeoParquet](../guides/geop
 read_parquet(source)
 ```
 
-Reads a file that `write_parquet` or Polars wrote, CRS included. The
-`bimpolars` key of the Parquet file metadata holds the layout version, 5, and repeats the CRS of the
-`mesh` column for readers that skip Arrow extension types. Files of version 4 (`name`, `elevation` and `container` columns, `properties` as a
-Struct), 3 (the mesh as vertices,
-faces and styles), 2 (a `bim_crs` column) and 1 (the CRS in that key) still read.
+Reads a file that `write_parquet`, Polars or another tool wrote, CRS included. The `mesh` column can
+have every field of the [geomesh spec](https://bedrock-engineer.github.io/geomesh/), such as those for
+textures: see [Meshes from other tools](../meshes.md#meshes-from-other-tools). The `bimpolars` key of the
+Parquet file metadata repeats the CRS of the `mesh` column for readers that skip Arrow extension types.
 
 ### properties_series
 

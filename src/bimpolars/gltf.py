@@ -75,7 +75,8 @@ def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
     are grouped by material, ``(name, base_color)`` of the meshes' primitives, into one
     primitive each, with one material per name and colour (``alphaMode`` BLEND when the colour is
     translucent, double sided, matte), so that a viewer renders the model the way its authoring
-    tool coloured it.
+    tool coloured it. A material without a ``base_color`` is white, as in glTF. Textures, normals
+    and vertex colours in the ``mesh`` column are not written.
 
     The scene is one root node that turns the model y-up (``Y_UP_ROTATION``), with one
     child node holding the mesh. The root node is named after the CRS and carries it as
@@ -104,7 +105,6 @@ def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
         ValueError: If the frame has no ``mesh`` column.
         ValueError: If the frame has not exactly one BIM CRS; a frame without rows has none.
         ValueError: If the CRS has no linear unit.
-        ValueError: If a material has no ``base_color``.
         ValueError: If an index of a primitive points past its positions.
     """
     projjson = bim_projjson(bimdf)
@@ -194,17 +194,15 @@ def _geometry(meshes: pl.Series, scale: float) -> tuple[_Floats, _Ints, list[_Ma
         index of its material.
 
     Raises:
-        ValueError: If a material has no ``base_color``.
         ValueError: As ``bimpolars.mesh.mesh_arrays`` raises it, for a malformed mesh.
     """
     arrays = mesh_arrays(meshes)
     vertices = np.ascontiguousarray(arrays.vertices * scale)
     face_rows = np.repeat(np.arange(len(meshes)), np.diff(arrays.face_offsets))
     faces = arrays.faces + arrays.vertex_offsets[face_rows][:, None]
-    if arrays.materials.struct.field("base_color").null_count():
-        raise ValueError("every material needs a base_color")
     names = arrays.materials.struct.field("name").to_list()
     colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
+    colours = np.where(np.isnan(colours), np.float32(1), colours)  # white, glTF's default
     keys: list[_Material] = [
         (name, _shortest(colour)) for name, colour in zip(names, colours, strict=True)
     ]
