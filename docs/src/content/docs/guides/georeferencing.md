@@ -9,7 +9,7 @@ a reader sits in its own coordinates; georeferencing says where that is on earth
 ```python
 import bimpolars as bim
 
-bimdf = bim.simple_features(bim.read_ifc("sixty5.ifc"))
+bimdf = bim.with_footprint(bim.read_ifc("sixty5.ifc"))
 # Sixty5: the site origin at RD New (160071.5, 384156.5), NAP +18.625 m, the site's y-axis
 # 50.36 degrees clockwise from grid north, in the model's own unit (millimetres)
 crs = bim.georeferenced_bim_crs(

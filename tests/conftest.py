@@ -2,7 +2,7 @@ import ifcopenshell
 import polars as pl
 import pytest
 
-from bimpolars import data, read_ifc, simple_features
+from bimpolars import data, read_ifc, with_footprint
 
 
 @pytest.fixture(scope="session")
@@ -17,4 +17,4 @@ def sixty5_structural(sixty5_structural_model: ifcopenshell.file) -> pl.DataFram
 
 @pytest.fixture(scope="session")
 def sixty5_structural_features(sixty5_structural: pl.DataFrame) -> pl.DataFrame:
-    return simple_features(sixty5_structural)
+    return with_footprint(sixty5_structural)

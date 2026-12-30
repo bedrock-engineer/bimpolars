@@ -1,8 +1,8 @@
 # LightBIM
 
-`lightbim.lightbim_features` (`src/bimpolars/lightbim.py`) reduces the elements to
-structural-analysis members: the `LIGHTBIM_COLUMNS` `lightbim`, `lightbim_kind` and
-`lightbim_qa`, which `simple_features(..., lightbim=True)` adds. Openings get no member
+`with_lightbim` (`src/bimpolars/lightbim.py`) reduces the elements to
+structural-analysis members. It adds the `LIGHTBIM_COLUMNS` `lightbim`, `lightbim_kind` and
+`lightbim_qa`, from the `mesh` alone: it needs no `footprint` column. Openings get no member
 ([frame.md](frame.md)).
 
 ## The member

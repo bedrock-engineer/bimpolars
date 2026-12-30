@@ -3,11 +3,10 @@ title: LightBIM
 description: Building elements as lines and planes, for structural analysis.
 ---
 
-`simple_features(bimdf, lightbim=True)` reduces every element the way a structural analysis model
-does, next to its footprint:
+`with_lightbim` reduces every element the way a structural analysis model does:
 
 ```python
-bimdf = bim.simple_features(bim.read_ifc("sixty5.ifc"), lightbim=True)
+bimdf = bim.with_lightbim(bim.read_ifc("sixty5.ifc"))
 bimdf.select(
     bim.prop("name", "text"),
     pl.col("lightbim_kind").struct.unnest(),  # member, role, load_bearing

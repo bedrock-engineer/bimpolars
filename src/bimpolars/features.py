@@ -1,10 +1,10 @@
-"""Simple features of BIM elements: the plan footprint of every mesh, as a geopolars column.
+"""The plan footprint of every mesh, as a geopolars column.
 
-A DataFrame fresh from a reader has its geometry as meshes. The GIS side
-of a project wants each element as a simple feature: here its footprint, the outline of the
-mesh in plan, placed flat at the level of the storey the element belongs to. The footprint is a
-``polars.geo.MultiPolygonXYZ`` labelled with the BIM CRS, which geopolars works on directly
-and the frame writes as GeoParquet (see ``bimpolars.geoparquet``).
+A DataFrame fresh from a reader has its geometry as meshes, which GIS software doesn't read. It
+reads points, lines and polygons (the OGC simple features), such as the footprint: the outline of
+the mesh in plan. The footprint is a ``polars.geo.MultiPolygonXYZ`` labelled with the BIM CRS,
+which geopolars works on directly and the frame writes as GeoParquet (see
+``bimpolars.geoparquet``).
 """
 
 from __future__ import annotations
@@ -17,106 +17,53 @@ import polars.geo as geo
 import shapely
 import shapely.errors
 
-from bimpolars.frame import BBOX_DTYPE, bim_crs_text
-from bimpolars.geometry import BBOX_COLUMN, FOOTPRINT_COLUMN, GEOG_COLUMN, from_geometries, labelled
+from bimpolars.frame import bim_crs_text
+from bimpolars.geometry import FOOTPRINT_COLUMN, GEOG_COLUMN, from_geometries
 from bimpolars.mesh import mesh_arrays
 
 FOOTPRINT_DTYPE = geo.MultiPolygonXYZ
 """The geopolars type of the ``footprint`` column, labelled with the BIM CRS:
 ``FOOTPRINT_DTYPE(crs=bimpolars.frame.bim_crs_text(bimdf))`` is its dtype."""
 
-FEATURE_COLUMNS: tuple[str, ...] = ("footprint",)
-"""The columns ``simple_features`` adds, without the LightBIM ones."""
-
-_REQUIRED_COLUMNS = ("id", "mesh")
-
 _SLIVER = 1e-9
 """A triangle with less plan area than this fraction of the mesh's plan extent squared is
 a sliver (a face that is vertical up to rounding) and is left out of the outline."""
 
 
-def simple_features(
-    bimdf: pl.DataFrame, *, lightbim: bool = False, kind: pl.Expr | None = None
-) -> pl.DataFrame:
-    """Adds the plan footprint of every element with a mesh, and the LightBIM reduction.
+def with_footprint(bimdf: pl.DataFrame) -> pl.DataFrame:
+    """Adds ``footprint``: the outline of every mesh in plan.
 
-    The ``footprint`` column is added (or replaced): the mesh's outline in plan, a
-    ``polars.geo.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labelled with the BIM CRS. It is the
-    union of the mesh's triangles projected to the XY plane, so holes and separate parts
-    survive, lying flat at the lowest z of the mesh. A mesh whose triangles are all vertical has
-    no plan area and gets ``MULTIPOLYGON Z EMPTY``; a row without a mesh gets null. Every mesh
-    is outlined, an ``IfcOpeningElement``'s void included: filter openings out first for a plan
-    of the elements.
+    The ``footprint`` column is a ``polars.geo.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labelled
+    with the BIM CRS. It is the union of the mesh's triangles projected to the XY plane, so holes
+    and separate parts survive, lying flat at the lowest z of the mesh. A mesh whose triangles are
+    all vertical has no plan area and gets ``MULTIPOLYGON Z EMPTY``; a row without a mesh gets
+    null. Every mesh is outlined, an ``IfcOpeningElement``'s void included: filter openings out
+    first for a plan of the elements.
 
-    With ``lightbim=True`` the three columns of ``bimpolars.lightbim.LIGHTBIM_COLUMNS``
-    follow: ``lightbim``, the structural-analysis reduction of every member (the axis of a
-    beam, the midplane of a wall, the bearing plane of a footing), ``lightbim_kind``, what
-    the member is, and ``lightbim_qa``, how that was decided and how far the mesh reaches
-    from the reduction. See ``bimpolars.lightbim.lightbim_features``.
-
-    A frame without a ``bbox`` column gets one, the bounds of its meshes.
-
-    A ``geog`` column (the footprints in OGC:CRS84h of ``bimpolars.geobim.with_geog``) is
-    dropped, since it was the previous footprint's: run ``with_geog`` again on the result.
+    A ``geog`` column (the footprints in OGC:CRS84h of ``bimpolars.with_geog``) is dropped, since
+    it was the previous footprint's: run ``with_geog`` again on the result.
 
     Args:
-        bimdf (pl.DataFrame): A BIM DataFrame with an ``id`` and a ``mesh``. ``class``,
-            ``properties`` and ``native_geom`` inform the LightBIM reduction when present.
-        lightbim (bool): Whether to add the LightBIM columns.
-        kind (pl.Expr | None): With ``lightbim``, an expression that decides the kind of a row ahead
-            of the class table and the shape test; see ``bimpolars.lightbim.lightbim_features``.
+        bimdf (pl.DataFrame): A BIM DataFrame with a ``mesh`` column.
 
     Returns:
-        pl.DataFrame: The DataFrame with the columns appended (and ``geog`` dropped), in the
-        same CRS.
+        pl.DataFrame: The DataFrame with ``footprint`` added (or replaced), in the same CRS.
 
     Raises:
-        ValueError: If a required column is missing, or ``id`` is not unique.
-        ValueError: If ``kind`` is given without ``lightbim``.
+        ValueError: If the frame has no ``mesh`` column.
     """
-    if kind is not None and not lightbim:
-        raise ValueError("kind decides the LightBIM kind: pass lightbim=True with it")
     crs = bim_crs_text(bimdf)
-    frame = bimdf
-    missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
-    if missing:
-        raise ValueError(f"simple_features needs the columns {', '.join(missing)}")
-    if frame["id"].n_unique() != len(frame):
-        raise ValueError("simple_features needs a unique id per row")
-    if BBOX_COLUMN not in frame.columns:
-        frame = frame.with_columns(_bounds(frame["mesh"]))
-        frame = frame.with_columns(labelled(frame, BBOX_COLUMN, crs))
-    lowest = frame[BBOX_COLUMN].ext.storage().struct.field("zmin")
-    footprints = _footprints(frame["mesh"], lowest, crs)
-    frame = frame.drop(GEOG_COLUMN, strict=False).with_columns(footprints)
-    if lightbim:
-        # Imported here: bimpolars.lightbim builds on plan_outline below
-        from bimpolars.lightbim import lightbim_features
-
-        frame = frame.with_columns(lightbim_features(frame, kind=kind))
-    return frame
-
-
-def _bounds(mesh: pl.Series) -> pl.Series:
-    """The bounds of every mesh as a ``bbox`` column of plain ``bimpolars.BBOX_DTYPE`` Structs."""
-    arrays = mesh_arrays(mesh)
-    bounds: list[dict[str, float] | None] = [None] * len(mesh)
-    names = ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")
-    for row in arrays.present.tolist():
-        vertices, _ = arrays.row(row)
-        values = [*vertices.min(axis=0).tolist(), *vertices.max(axis=0).tolist()]
-        bounds[row] = dict(zip(names, values, strict=True))
-    return pl.Series(BBOX_COLUMN, bounds, dtype=BBOX_DTYPE)
-
-
-def _footprints(mesh: pl.Series, z: pl.Series, crs: str) -> pl.Series:
-    """The ``footprint`` column: the plan outline of every mesh, flat at ``z``, in ``crs``."""
-    arrays = mesh_arrays(mesh)
-    outlines = np.full(len(mesh), None, dtype=object)
+    if "mesh" not in bimdf.columns:
+        raise ValueError("with_footprint needs the mesh column")
+    arrays = mesh_arrays(bimdf["mesh"])
+    outlines = np.full(len(bimdf), None, dtype=object)
+    lowest = np.zeros(len(bimdf))
     for row in arrays.present:
-        outlines[row] = plan_outline(*arrays.row(row))
-    heights = z.fill_null(0.0).cast(pl.Float64).to_numpy()
-    return from_geometries(FOOTPRINT_COLUMN, shapely.force_3d(outlines, z=heights), crs)
+        vertices, faces = arrays.row(row)
+        outlines[row] = plan_outline(vertices, faces)
+        lowest[row] = vertices[:, 2].min()
+    footprint = from_geometries(FOOTPRINT_COLUMN, shapely.force_3d(outlines, z=lowest), crs)
+    return bimdf.drop(GEOG_COLUMN, strict=False).with_columns(footprint)
 
 
 def plan_outline(vertices: np.ndarray, faces: np.ndarray) -> shapely.Geometry:

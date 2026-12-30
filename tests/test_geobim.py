@@ -24,7 +24,8 @@ from bimpolars import (
     bim_crs,
     concat,
     read_parquet,
-    simple_features,
+    with_footprint,
+    with_lightbim,
     write_parquet,
 )
 from bimpolars.crs import CRS84H, crs_text
@@ -556,7 +557,7 @@ def test_a_non_affine_target_drops_native_geom() -> None:
     geographic = to_crs(bimdf.drop("mesh"), "OGC:CRS84h")
     assert geographic.schema["native_geom"] == pl.Null
     # A deviation in degrees means nothing: it is nulled, the rest of lightbim_qa stays
-    features = simple_features(bimdf, lightbim=True).drop("mesh")
+    features = with_lightbim(with_footprint(bimdf)).drop("mesh")
     qa = to_crs(features, "OGC:CRS84h")["lightbim_qa"]
     assert qa.dtype == QA_DTYPE and qa.null_count() == 3
     assert qa.struct.field("deviation").null_count() == 4
@@ -649,14 +650,14 @@ def test_an_affine_target_keeps_native_geom() -> None:
     assert moved["profile"] == original["profile"] and moved["depth"] == 2800.0
     assert moved["direction"] == [0.0, 0.0, 1.0]
     # The LightBIM axis of the moved sweep is the moved LightBIM axis
-    rd_first = simple_features(rd, lightbim=True)
-    site_first = to_crs(simple_features(bimdf, lightbim=True), "EPSG:7415")
+    rd_first = with_lightbim(with_footprint(rd))
+    site_first = to_crs(with_lightbim(with_footprint(bimdf)), "EPSG:7415")
     for moved_bdf in (rd_first, site_first):
         assert moved_bdf["lightbim_qa"][3]["source"] == "extrusion"
     # The deviation is a length in the CRS's unit: half the diagonal of the 500 x 800 column,
     # in millimetres on the site and in metres in RD, whichever was done first (to 10 nm:
     # pyproj moves the vertices, which the reduction in RD measures, to about 5 nm)
-    site_deviation = simple_features(bimdf, lightbim=True)["lightbim_qa"][3]["deviation"]
+    site_deviation = with_lightbim(with_footprint(bimdf))["lightbim_qa"][3]["deviation"]
     assert site_deviation == pytest.approx(math.hypot(250, 400))
     for moved_bdf in (rd_first, site_first):
         deviation = moved_bdf["lightbim_qa"].struct.field("deviation")
@@ -935,10 +936,10 @@ def test_with_geog_on_a_column() -> None:
     # site origin, so it is within 1e-4 degrees (10 m) of the origin's known position whether
     # PROJ runs the Helmert or RDNAPTRANS2018, and not if it ran the null-shift ballpark
     assert np.abs(got[0, :2] - SIXTY5_LON_LAT).max() < 1e-4
-    # A second call replaces the column where it is; simple_features drops it instead
+    # A second call replaces the column where it is; with_footprint drops it instead
     assert with_geog(placed).columns == frame.columns
     assert with_geog(placed)["geog"].equals(frame["geog"])
-    assert "geog" not in simple_features(placed).columns
+    assert "geog" not in with_footprint(placed).columns
     # An empty footprint gives an empty geog, not a null one
     empty = with_geog(column_model(shapely.from_wkt("POLYGON Z EMPTY")))
     wkt = empty.select(to_wkt("geog").ext.storage())["geog"]
@@ -995,7 +996,7 @@ def test_a_web_map_of_models_in_two_crss_is_geoparquet(tmp_path) -> None:
 @pytest.mark.filterwarnings("ignore:the best transformation")
 def test_with_geog_refuses_what_it_cannot_place() -> None:
     plain = plain_column_model()
-    with pytest.raises(ValueError, match="simple_features"):
+    with pytest.raises(ValueError, match="with_footprint"):
         with_geog(plain)
     # A plain EngineeringCRS says nothing about where the model is on earth
     footprint = pl.Series("footprint", [None] * 4, dtype=pl.Binary)
@@ -1028,7 +1029,7 @@ def test_with_geog_warns_when_the_best_transformation_needs_missing_grids() -> N
 
 @pytest.mark.filterwarnings("ignore:the best transformation")
 def test_geog_and_lightbim_are_geoparquet_geometries_together(tmp_path) -> None:
-    bimdf = with_geog(simple_features(native_geom_model(), lightbim=True))
+    bimdf = with_geog(with_lightbim(with_footprint(native_geom_model())))
     path = tmp_path / "both.parquet"
     write_parquet(bimdf, path)
     geo = json.loads(pl.read_parquet_metadata(path)[GEO_METADATA_KEY])
@@ -1037,8 +1038,8 @@ def test_geog_and_lightbim_are_geoparquet_geometries_together(tmp_path) -> None:
     assert geo["columns"]["lightbim"]["crs"] == bim_projjson(bimdf)
     assert geo["columns"]["lightbim"]["covering"]["bbox"]["xmin"] == ["bbox", "xmin"]
     assert read_parquet(path).equals(bimdf)
-    # simple_features drops geog, which belonged to the old footprints, and adds lightbim again
-    again = simple_features(bimdf, lightbim=True)
+    # with_footprint drops geog, which belonged to the old footprints; lightbim comes out the same
+    again = with_lightbim(with_footprint(bimdf))
     assert "geog" not in again.columns
     assert again["lightbim"].equals(bimdf["lightbim"])
     # to_crs moves lightbim and leaves geog as it is

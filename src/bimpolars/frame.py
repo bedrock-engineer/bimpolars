@@ -123,9 +123,9 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
     A BIM DataFrame is a polars DataFrame of building elements, one per row, whose geometry
     columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``polars.geo.BoxXYZ``),
     ``mesh`` (a ``bimpolars.Mesh``), and ``footprint`` and ``lightbim`` once
-    ``bimpolars.simple_features`` added them. The columns the readers fill are listed in
-    ``MODEL_COLUMNS``. ``geog`` is always OGC:CRS84h, and ``native_geom`` is in the
-    BIM CRS of the others. The CRS is PROJJSON text in the dtypes
+    ``bimpolars.with_footprint`` and ``bimpolars.with_lightbim`` added them. The columns the
+    readers fill are listed in ``MODEL_COLUMNS``. ``geog`` is always OGC:CRS84h, and
+    ``native_geom`` is in the BIM CRS of the others. The CRS is PROJJSON text in the dtypes
     (``bimpolars.crs.crs_text``), so it travels with the rows through every polars operation,
     an empty frame included. Every bimpolars function checks its frame the way this one does.
 
@@ -162,7 +162,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
     GeoParquet: the file metadata also gets the ``geo`` entry of
     ``bimpolars.geoparquet.geo_metadata``, with the first such column as the primary geometry
     (``geog`` in OGC:CRS84h, from ``bimpolars.with_geog``, before ``footprint`` in the BIM
-    CRS, from ``bimpolars.simple_features``), each with its CRS as PROJJSON, and ``bbox`` named
+    CRS, from ``bimpolars.with_footprint``), each with its CRS as PROJJSON, and ``bbox`` named
     as the covering of the columns in the BIM CRS (the x and y fields each footprint lies
     within), so that GeoParquet readers (GDAL, QGIS, DuckDB) find the footprints with their CRS
     and skip row groups for a spatial filter. bimpolars writes that entry itself, so leave

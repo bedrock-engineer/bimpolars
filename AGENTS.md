@@ -4,7 +4,7 @@ Building Information Models in geopolars DataFrames: a BIM DataFrame is a plain 
 with one row per element, whose geometry columns are geopolars (GeoArrow) dtypes whose metadata
 names the BIM CRS as PROJJSON text, also when that is a plain engineering CRS. It is handed out
 as a `pyproj.CRS` (`bim.bim_crs(bimdf)`) and as PROJJSON (`bimpolars.frame.bim_projjson`).
-Readers (`read_ifc`, `read_speckle`) build it; `simple_features`, `bimpolars.geobim`,
+Readers (`read_ifc`, `read_speckle`) build it; `with_footprint`, `with_lightbim`, `bimpolars.geobim`,
 `bimpolars.gltf` and GeoParquet take it further, and every function takes and returns the plain
 frame. The README explains the concept; `docs/` is the docs site.
 [functions.md](docs/src/content/docs/reference/functions.md) lists the public functions: keep
@@ -67,7 +67,7 @@ Read the doc of an area before you change its code or write its tests:
   their CRS, openings and `parent_id`, `properties`, the `mesh` column.
 - [read_ifc](docs/agents/ifc.md): the `attributes` set and the `native_geom` sweeps.
 - [Speckle](docs/agents/speckle.md): `read_speckle`, bundles and `bundle_objects`.
-- [Footprints and GeoParquet](docs/agents/features.md): `simple_features`, `plan_outline`, the
+- [Footprints and GeoParquet](docs/agents/features.md): `with_footprint`, `plan_outline`, the
   geometry columns on disk and the `geo` metadata.
 - [Georeferencing](docs/agents/geobim.md): CRSs, PROJ transformations and the NSGI grids,
   `to_crs`, `geog`.

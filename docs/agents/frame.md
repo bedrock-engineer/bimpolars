@@ -5,8 +5,8 @@ A BIM DataFrame is a plain polars DataFrame with one row per element, an `id` an
 rules and plain "DataFrame" elsewhere (joost). Its geometry columns are geopolars dtypes, and
 `bimpolars.Mesh`, that name the BIM CRS. `src/bimpolars/frame.py` reads it as a `pyproj.CRS` (`bim_crs`, public), as text
 (`bim_crs_text`) and as PROJJSON (`bim_projjson`). The readers fill the columns in
-`MODEL_COLUMNS`; `simple_features` adds the `FEATURE_COLUMNS` ([features.md](features.md)),
-`lightbim=True` the `LIGHTBIM_COLUMNS` ([lightbim.md](lightbim.md)) and `geobim.with_geog`
+`MODEL_COLUMNS`; `with_footprint` adds `footprint` ([features.md](features.md)),
+`with_lightbim` the `LIGHTBIM_COLUMNS` ([lightbim.md](lightbim.md)) and `geobim.with_geog`
 the `geog` column ([geobim.md](geobim.md)).
 
 ## Geometry columns and the CRS
@@ -65,7 +65,7 @@ per element of the version and of its bundle ([speckle.md](speckle.md)).
 
 On the structural model 1,284 of the 2,647 element rows are `IfcOpeningElement` with the solid
 mesh of the void, so glTF and LightBIM filter `class != "IfcOpeningElement"`, and a caller
-filters them out before `simple_features` for a plan of the elements (`simple_features`
+filters them out before `with_footprint` for a plan of the elements (`with_footprint`
 outlines every mesh, openings included, because GeoParquet needs `footprint` null exactly when
 `bbox` is).
 

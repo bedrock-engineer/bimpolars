@@ -46,10 +46,10 @@ GEOMETRY_COLUMNS: tuple[str, ...] = (GEOG_COLUMN, "footprint", "lightbim")
 """The geometry columns a BIM DataFrame can hold; the first one present is the primary.
 
 ``geog`` (the footprints in OGC:CRS84h, from ``bimpolars.geobim.with_geog``) comes before
-``footprint`` (in the BIM CRS, from ``bimpolars.simple_features``): a reader that takes
+``footprint`` (in the BIM CRS, from ``bimpolars.with_footprint``): a reader that takes
 the primary column then has longitude and latitude, which export to GeoJSON as they are.
 ``lightbim`` (in the BIM CRS, the structural-analysis reduction of
-``bimpolars.simple_features`` with ``lightbim=True``) comes last.
+``bimpolars.with_lightbim``) comes last.
 """
 
 _BBOX_FIELDS = ("xmin", "ymin", "xmax", "ymax")
