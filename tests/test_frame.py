@@ -67,6 +67,7 @@ def test_the_crs_is_in_the_geometry_dtypes(small: pl.DataFrame) -> None:
     assert small.schema["bbox"].ext_storage() == BBOX_DTYPE
     assert small.schema["mesh"] == Mesh(crs=text)
     assert small.schema["mesh"].ext_storage() == MESH_DTYPE
+    assert "ext[bedrock.geomesh]" in str(small.select("mesh"))
     assert bim_projjson(small)["type"] == "EngineeringCRS"
     assert bim_crs(small) == pyproj.CRS.from_json_dict(bim_projjson(small))
     # the mesh alone carries the CRS too
@@ -168,7 +169,7 @@ def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:
     table = pyarrow.table(small)
     assert table.num_rows == 2
     assert table.schema.field("bbox").metadata[b"ARROW:extension:name"] == b"geoarrow.box"
-    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bedrock.mesh"
+    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bedrock.geomesh"
 
 
 def layout_4_columns(frame: pl.DataFrame) -> pl.DataFrame:
@@ -261,7 +262,7 @@ def test_a_mesh_under_its_old_name_still_reads(small: pl.DataFrame, tmp_path) ->
     path = tmp_path / "old_name.parquet"
     write_parquet(old, path)
     back = read_parquet(path)
-    assert back.schema["mesh"].ext_name() == "bedrock.mesh"
+    assert back.schema["mesh"].ext_name() == "bedrock.geomesh"
     assert back.equals(small)
     assert back.schema == small.schema
     # polars leaves the old name on, which bimpolars still takes for a mesh and can stack

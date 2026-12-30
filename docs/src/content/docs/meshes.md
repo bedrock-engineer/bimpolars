@@ -58,7 +58,7 @@ to 0.01 mm. The copies become exactly equal, so `n_unique` and `group_by` find t
 A vertex moves by at most 0.005 mm along each axis. That's nothing for a building, but it can matter
 for a small, precise part. Only positions are rounded, never the matrix.
 
-The mesh type itself doesn't round. In Parquet and Arrow it's called `bedrock.mesh`, and a mesh
+The mesh type itself doesn't round. In Parquet and Arrow it's called `bedrock.geomesh`, and a mesh
 that you put in the column yourself keeps its positions.
 
 ## What `to_crs` does
