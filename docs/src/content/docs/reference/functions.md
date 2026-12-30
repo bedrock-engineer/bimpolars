@@ -30,8 +30,9 @@ tessellated by ifcopenshell in the model's own coordinates and length unit. The 
 - `native_geom` (`NATIVE_GEOM_DTYPE`): the extruded solids (`IfcExtrudedAreaSolid`) of the
   body, mapped items resolved and both operands of a union kept, as a list of sweeps:
   `placement` (a row-major 4x4 matrix from the sweep's coordinates to the BIM CRS),
-  `profile` (a 2D WKB polygon with its voids), `profile_type`, `profile_name`, `depth`,
-  `direction` and `clipped` (the IFC cut the solid afterwards, by a difference or an
+  `profile` (a 2D WKB polygon with its voids, in which an arc becomes straight segments of
+  at most 11.25 degrees and the `FilletRadius` of an I-shape profile is ignored),
+  `profile_type`, `profile_name`, `depth`, `direction` and `clipped` (the IFC cut the solid afterwards, by a difference or an
   intersection). Breps and other solids are left out, so a list can describe part of a body;
   null when there is no sweep. LightBIM takes a member's axis or midplane from it.
 - `mesh`: a `bimpolars.Mesh`, which is a glTF mesh with a CRS: `matrix` puts the element in its

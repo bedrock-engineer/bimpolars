@@ -42,7 +42,7 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
 | `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
 | `properties` | Everything else that is known about the element, its name included |
-| `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
+| `native_geom` | The shape as extrusions: for each, the profile as a polygon, in which arcs are short straight segments, and the direction and length it's extruded in |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](docs/src/content/docs/meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |

@@ -84,12 +84,13 @@ SWEEP_DTYPE = pl.Struct(
         "clipped": pl.Boolean,
     }
 )
-"""One swept solid of an element's native geometry, as a reader found it in the source.
+"""One swept solid of an element's native geometry, as a reader made it from the source.
 
 ``type`` names the solid (``IfcExtrudedAreaSolid``). ``placement`` is the row-major 4x4 matrix
 from the sweep's own coordinates to the BIM CRS: the element's placement, the mapped item's
 transformation and the solid's position composed. ``profile`` is the swept area in the sweep's
-XY plane as a 2D ISO WKB Polygon (the profile's own position applied, voids as holes),
+XY plane as a 2D ISO WKB Polygon (the profile's own position applied, voids as holes,
+arcs as short straight segments),
 ``profile_type`` and ``profile_name`` are the source's names for it, and ``depth`` and
 ``direction`` (a unit vector in the sweep's coordinates) are the extrusion. ``clipped`` is
 True when the source cut the solid afterwards (a difference or intersection reduced to its
