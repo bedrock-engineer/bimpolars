@@ -212,13 +212,16 @@ Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or he
   buildingSMART's Hello Wall
 - [The BIM DataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
 - [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
-- [Functions](docs/src/content/docs/reference/functions.md): every public function
 - [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
 - [Georeferencing](docs/src/content/docs/guides/georeferencing.md): placing a model on earth
 - [GeoParquet](docs/src/content/docs/guides/geoparquet.md): what is in the file, and how other tools read it
 - [LightBIM](docs/src/content/docs/guides/lightbim.md): elements as axes and planes
 - [glTF](docs/src/content/docs/guides/gltf.md): meshes for CesiumJS, three.js and Blender
 - [Speckle](docs/src/content/docs/guides/speckle.md): reading Speckle versions and bundles
+- [API reference](https://bedrock-engineer.github.io/bimpolars/reference/api/): every public function,
+  type and constant, only on the docs site
+- [Columns](docs/src/content/docs/reference/columns.md): the type and the fields of every column
+- [Glossary](docs/src/content/docs/reference/glossary.md): the terms, with one meaning each
 
 ## Why isn't it in Rust?
 

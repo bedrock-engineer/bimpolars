@@ -12,6 +12,7 @@ build/
 # Docs site (docs/)
 node_modules/
 .astro/
+docs/src/content/docs/reference/api.md
 
 # marimo
 __marimo__/

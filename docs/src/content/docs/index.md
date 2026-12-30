@@ -19,7 +19,7 @@ hero:
 ## The BIM DataFrame
 
 A [BIM DataFrame](bim-dataframe.md) holds building elements, one per row, with an id and geometry in
-one known coordinate reference system: the BIM CRS.
+one known coordinate reference system: the [BIM CRS](reference/glossary.md#bim-crs).
 
 <div class="frame-diagram dark:sl-hidden">
 

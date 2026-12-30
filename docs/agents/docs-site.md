@@ -10,10 +10,25 @@ pnpm dev     # http://localhost:4321/bimpolars/
 pnpm build   # also fails on a broken internal link
 ```
 
+`pnpm dev` and `pnpm build` first run `scripts/api_page.py`, which needs uv.
+
+## The reference pages
+
+- **API** (`reference/api.md`, not in git) is made from the docstrings by `scripts/api_page.py`. To
+  change its text, change the docstring ([docstrings.md](docstrings.md)). `GROUPS` in the script
+  decides what is on the page and in which order, and the script stops when a name of
+  `bimpolars.__all__` isn't in it. A name in double backticks becomes a link when it's on the page.
+- **Columns** (`reference/columns.md`) is written by hand. `tests/test_columns_page.py` compares its
+  tables with the dtypes.
+- **Glossary** (`reference/glossary.md`): each `###` heading is a term, and the first paragraph under
+  it is the text that a reader sees when they hover over a link to that term, so it has to make sense
+  on its own. A term has one meaning on all pages. Link a term where a page first uses it:
+  `[BIM CRS](reference/glossary.md#bim-crs)`.
+
 ## Writing a page
 
-- Link to another page as a file, `[Functions](reference/functions.md)`: that works on GitHub, and
-  `remarkFileLinks` in `astro.config.mjs` turns it into the site's URL.
+- Link to another page as a file, `[Columns](reference/columns.md)`: that works on GitHub, and
+  `src/plugins/links.mjs` turns it into the site's URL.
 - A new page needs `title` and `description` in its front matter, no `#` heading, and a line in the
   sidebar in `astro.config.mjs`.
 - Open with what the thing is, then a short example that runs, with the output it prints. Run the
