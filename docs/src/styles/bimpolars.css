@@ -90,4 +90,4 @@ h1, h2, h3 { letter-spacing: -0.015em; }
   .demo { height: 80svh; }
 }
 
-.credits { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+.caption, .credits { color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
