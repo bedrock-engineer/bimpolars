@@ -173,12 +173,12 @@ bimdf = bim.set_crs(bimdf, crs)
 
 ## Write it to GeoParquet
 
-`simple_features` outlines every element in plan, and `with_geog` adds those outlines in longitude
+`with_footprint` outlines every element in plan, and `with_geog` adds those outlines in longitude
 and latitude. Leave the openings out first, because they are holes and not elements:
 
 ```python
 elements = bimdf.filter(pl.col("class") != "IfcOpeningElement")
-bim.write_parquet(bim.with_geog(bim.simple_features(elements)), "sixty5.parquet")
+bim.write_parquet(bim.with_geog(bim.with_footprint(elements)), "sixty5.parquet")
 ```
 
 The file is [GeoParquet](geoparquet.md), so the outlines go straight onto a map in any tool that

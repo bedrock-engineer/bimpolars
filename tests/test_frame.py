@@ -99,7 +99,7 @@ def test_a_frame_without_one_bim_crs_is_refused(small: pl.DataFrame) -> None:
     with pytest.raises(ValueError, match="none of them"):
         bim.to_crs(small.drop("bbox", "mesh"), "EPSG:7415")
     with pytest.raises(ValueError, match="different CRSs"):
-        bim.simple_features(small.with_columns(footprint))
+        bim.with_footprint(small.with_columns(footprint))
     with pytest.raises(ValueError, match="names no CRS"):
         bim.element_meshes_glb(as_wkb(small))
 

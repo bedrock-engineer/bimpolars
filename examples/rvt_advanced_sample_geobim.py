@@ -710,7 +710,7 @@ def _(bim, geo, geometries, pl):
             bundle: The folder of the version's Speckle bundle, from bim.data.fetch_bundle.
 
         Returns:
-            The DataFrame of bim.simple_features(..., lightbim=True), in the model's own
+            The DataFrame with its footprint and LightBIM columns, in the model's own
             engineering CRS.
         """
         bimdf = bim.read_speckle(objects, bundle)
@@ -720,7 +720,7 @@ def _(bim, geo, geometries, pl):
             .cast(pl.Categorical)
             .alias("class")
         )
-        return bim.simple_features(bimdf, lightbim=True)
+        return bim.with_lightbim(bim.with_footprint(bimdf))
 
     def ground_slab(bimdf) -> dict:
         """A model's ground floor slab: the largest slab on the lowest level, as LightBIM classifies them.

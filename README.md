@@ -125,7 +125,7 @@ GeoParquet, such as DuckDB:
 
 ```python
 elements = rd.filter(pl.col("class") != "IfcOpeningElement")  # leave out the voids in walls
-bim.write_parquet(bim.simple_features(elements), "sixty5.parquet")
+bim.write_parquet(bim.with_footprint(elements), "sixty5.parquet")
 
 import duckdb  # uv add duckdb
 

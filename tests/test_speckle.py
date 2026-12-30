@@ -24,9 +24,9 @@ from bimpolars import (
     read_ifc,
     read_parquet,
     read_speckle,
-    simple_features,
     unnest_properties,
     version_objects,
+    with_footprint,
     write_parquet,
 )
 from bimpolars.crs import as_linear_unit
@@ -344,7 +344,7 @@ def test_levels_and_parents(arch: pl.DataFrame) -> None:
     parents = frame.filter(pl.col("id").is_in(mullions["parent_id"].unique().implode()))
     assert "Walls" in parents["class"].unique()
     assert set(elevations(elements)) == {None}
-    assert simple_features(arch)["footprint"].null_count() == 309
+    assert with_footprint(arch)["footprint"].null_count() == 309
 
 
 def test_properties(arch: pl.DataFrame, arch_bare: pl.DataFrame) -> None:
@@ -513,7 +513,7 @@ def test_mep(mep: pl.DataFrame, monkeypatch: pytest.MonkeyPatch) -> None:
             raise
 
     monkeypatch.setattr(shapely, "union_all", counting)
-    features = simple_features(mep)
+    features = with_footprint(mep)
     assert failed == []
     assert features["footprint"].null_count() == frame["mesh"].null_count()
     stair = features.filter(pl.col("id") == MEP_STAIR)

@@ -1,10 +1,9 @@
-"""LightBIM: the structural-analysis reduction of every element, as simple features.
+"""LightBIM: the structural-analysis reduction of every element, as lines and polygons.
 
 A structural analysis model reduces an element to what carries the load: a beam or a column
 to the line along its axis, a slab or a wall to the surface in its midplane, a footing to the
 plane it bears on, anything else to its footprint at the height of its centre of gravity.
-``bimpolars.simple_features`` with ``lightbim=True`` adds that reduction next to the
-footprint, in the three columns of ``LIGHTBIM_COLUMNS``:
+``bimpolars.with_lightbim`` adds that reduction, in the three columns of ``LIGHTBIM_COLUMNS``:
 
 - ``lightbim``: the reduction as ISO WKB with Z, in a ``geopolars.Wkb`` column labelled
   with the BIM CRS (``LIGHTBIM_DTYPE``): a ``LINESTRING Z`` for a curve member, a
@@ -45,7 +44,7 @@ import shapely
 
 from bimpolars.features import _clamp_xy, plan_outline
 from bimpolars.frame import NATIVE_GEOM_DTYPE, bim_crs_text
-from bimpolars.geometry import LIGHTBIM_COLUMN, geometry_dtype, wkb_values
+from bimpolars.geometry import LIGHTBIM_COLUMN, geometry_dtype
 from bimpolars.mesh import mesh_arrays
 from bimpolars.properties import (
     ATTRIBUTES_PSET,
@@ -87,7 +86,7 @@ LIGHTBIM_DTYPE = geo.Wkb
 ``LIGHTBIM_DTYPE(crs=bimpolars.frame.bim_crs_text(bimdf))`` is its dtype."""
 
 LIGHTBIM_COLUMNS: tuple[str, ...] = ("lightbim", "lightbim_kind", "lightbim_qa")
-"""The columns ``lightbim_features`` adds, in order."""
+"""The columns ``with_lightbim`` adds, in order."""
 
 SLENDERNESS = 4.0
 """The ratio between two extents of the box around a mesh that makes it a plate or a line."""
@@ -103,7 +102,6 @@ a normal within it of vertical belongs to a slab, of horizontal to a wall."""
 _COS_SNAP = math.cos(math.radians(SNAP_ANGLE))
 _COS_UPRIGHT = math.cos(math.radians(ORIENTATION_ANGLE))
 _SIN_FLAT = math.sin(math.radians(ORIENTATION_ANGLE))
-_REQUIRED_COLUMNS = ("mesh", "bbox", "footprint")
 _KEY_SEPARATOR = "."
 
 _Floats = npt.NDArray[np.float64]
@@ -179,20 +177,26 @@ reinforcement, connections and stiffeners, which an analysis model carries in it
 its rows get null LightBIM columns. A ``support`` from this table whose shape is a vertical
 line (a pile exported as a footing) becomes a ``curve`` with the role ``pile``; a support the
 ``kind`` expression gives stays one. Edit the dict, or pass ``kind`` to
-``lightbim_features``, to change the table.
+``with_lightbim``, to change the table.
 """
 
 
-def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.DataFrame:
-    """The LightBIM columns of a frame that has its footprints.
+def with_lightbim(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.DataFrame:
+    """Adds LightBIM: every element as a line or a plane, for structural analysis.
+
+    The three columns of ``LIGHTBIM_COLUMNS`` are added (or replaced): ``lightbim``, the
+    structural-analysis reduction of every member (the axis of a beam, the midplane of a wall, the
+    bearing plane of a footing), ``lightbim_kind``, what the member is, and ``lightbim_qa``, how
+    that was decided and how far the mesh reaches from the reduction. The module
+    ``bimpolars.lightbim`` describes them.
 
     Args:
-        bimdf (pl.DataFrame): A BIM DataFrame with ``mesh``, ``bbox`` and the ``footprint`` of
-            ``bimpolars.simple_features``. ``class``, ``properties`` and ``native_geom``
-            (``bimpolars.NATIVE_GEOM_DTYPE``) are used when present: without a ``class`` the shape
-            of the mesh decides the member, without the ``attributes.PredefinedType`` property an
-            ``IfcSlab.BASESLAB`` (a raft) is a floor, and without the ``LoadBearing`` properties
-            or Revit's ``Structural`` parameter ``load_bearing`` is the table's or null.
+        bimdf (pl.DataFrame): A BIM DataFrame with a ``mesh`` column. ``class``,
+            ``properties`` and ``native_geom`` (``bimpolars.NATIVE_GEOM_DTYPE``) are used when
+            present: without a ``class`` the shape of the mesh decides the member, without the
+            ``attributes.PredefinedType`` property an ``IfcSlab.BASESLAB`` (a raft) is a floor, and
+            without the ``LoadBearing`` properties or Revit's ``Structural`` parameter
+            ``load_bearing`` is the table's or null.
         kind (pl.Expr | None): An expression over the frame that decides the kind of a row ahead of
             the class table and the shape test. It evaluates to a Struct with any of the fields
             ``member``, ``role`` and ``load_bearing``, or to a String ``member``; a null field falls
@@ -202,20 +206,19 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
             decides it (a curve or a surface) or it stays null.
 
     Returns:
-        pl.DataFrame: A frame with the columns of ``LIGHTBIM_COLUMNS``, one row per row of the
-        frame, null for a row without a mesh and for a class that is no member.
+        pl.DataFrame: The DataFrame with the columns of ``LIGHTBIM_COLUMNS``, null for a row without
+        a mesh and for a class that is no member.
 
     Raises:
-        ValueError: If a required column is missing.
+        ValueError: If the frame has no ``mesh`` column.
         ValueError: If ``kind`` gives a member or a role that is not in ``MEMBERS`` or ``ROLES``.
         TypeError: If ``kind`` evaluates to something other than a Struct or a String.
         TypeError: If ``native_geom`` has another layout than ``bimpolars.NATIVE_GEOM_DTYPE``.
     """
     crs = bim_crs_text(bimdf)
     frame = bimdf
-    missing = [column for column in _REQUIRED_COLUMNS if column not in frame.columns]
-    if missing:
-        raise ValueError(f"the LightBIM reduction needs the columns {', '.join(missing)}")
+    if "mesh" not in frame.columns:
+        raise ValueError("with_lightbim needs the mesh column")
     decided = _decide(frame, kind)
     members = decided["member"].to_list()
     roles = decided["role"].to_list()
@@ -224,13 +227,6 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
     skip = decided["skip"].to_numpy()
     sweeps = _sweeps(frame)
     arrays = mesh_arrays(frame["mesh"])
-    boxes = np.column_stack(
-        [
-            frame["bbox"].ext.storage().struct.field(field).to_numpy()
-            for field in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax")
-        ]
-    )
-    footprints = wkb_values(frame["footprint"])
 
     geometries: list[bytes | None] = [None] * len(frame)
     kinds: list[dict[str, Any] | None] = [None] * len(frame)
@@ -242,12 +238,10 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
         reduction = _reduce(
             vertices,
             faces,
-            boxes[row],
             members[row],
             roles[row],
             rules[row],
             sweeps[row] if sweeps is not None else None,
-            footprints[row],
         )
         geometries[row] = shapely.to_wkb(reduction.geometry, flavor="iso")
         kinds[row] = {
@@ -260,7 +254,7 @@ def lightbim_features(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl
             "source": reduction.source,
             "deviation": reduction.deviation,
         }
-    return pl.DataFrame(
+    return frame.with_columns(
         [
             pl.Series(LIGHTBIM_COLUMN, geometries, dtype=pl.Binary).ext.to(
                 geometry_dtype(LIGHTBIM_COLUMN, crs)
@@ -298,14 +292,13 @@ class _Box(NamedTuple):
 def _reduce(
     vertices: _Floats,
     faces: npt.NDArray[np.int64],
-    bbox: _Floats,
     member: str | None,
     role: str | None,
     rule: str,
     sweep: dict[str, Any] | None,
-    footprint: bytes | None,
 ) -> _Reduction:
     """Reduces one mesh to its LightBIM feature."""
+    low, high = vertices.min(axis=0), vertices.max(axis=0)
     box: _Box | None = None
     line: _Line | None = None
     shape_line: _Line | None = None
@@ -336,27 +329,16 @@ def _reduce(
         assert line is not None
         geometry, deviation = _surface(vertices, faces, line)
     elif member == "support":
-        geometry = shapely.force_3d(_plan(footprint), z=bbox[2])
-        deviation = float((vertices[:, 2] - bbox[2]).max())
+        geometry = shapely.force_3d(plan_outline(vertices, faces), z=low[2])
+        deviation = float((vertices[:, 2] - low[2]).max())
     else:
         z = _centre_of_gravity(vertices, faces)[2]
-        geometry = shapely.force_3d(_plan(footprint), z=z)
+        geometry = shapely.force_3d(plan_outline(vertices, faces), z=z)
         deviation = float(np.abs(vertices[:, 2] - z).max())
     if role is None and rule != "shape" and line is not None:
         role = _role_from_orientation(member, line.axis)
-    geometry = _clamp_xy(geometry, bbox[:2], bbox[3:5])
+    geometry = _clamp_xy(geometry, low[:2], high[:2])
     return _Reduction(geometry, member, role, rule, source, deviation)
-
-
-def _plan(footprint: bytes | None) -> shapely.Geometry:
-    """A row's footprint in 2D: the plan outline its support or mass lies flat in."""
-    if footprint is None:  # simple_features gives every row with a mesh a footprint
-        return shapely.Polygon()
-    plan = shapely.force_2d(shapely.from_wkb(footprint))
-    if isinstance(plan, shapely.MultiPolygon) and len(plan.geoms) == 1:
-        # A footprint is a multipolygon; one of a single part lies flat as that polygon
-        return plan.geoms[0]
-    return plan
 
 
 def _decide(frame: pl.DataFrame, kind: pl.Expr | None) -> pl.DataFrame:

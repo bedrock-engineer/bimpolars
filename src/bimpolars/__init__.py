@@ -5,7 +5,8 @@ id, whose geometry columns carry one CRS, the BIM CRS, in their dtypes, as PROJJ
 ``bim_crs`` reads it as a ``pyproj.CRS``. Polars and geopolars work on the frame directly, and
 ``concat`` stacks models in one CRS. ``read_ifc`` fills one from an IFC file and
 ``read_speckle`` from the v3 objects of a Speckle version (``version_objects``),
-``simple_features`` adds the plan footprint of every element, ``element_meshes_glb`` writes
+``with_footprint`` adds the plan footprint of every element and ``with_lightbim`` the element as
+a line or a plane for structural analysis, ``element_meshes_glb`` writes
 the meshes as glTF, and ``write_parquet`` and ``read_parquet`` keep a model in (Geo)Parquet.
 ``georeferenced_bim_crs``, ``set_crs``, ``to_crs`` and ``with_geog`` (from
 ``bimpolars.geobim``) georeference a model, and ``bimpolars.data`` fetches the test
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from bimpolars import data
 from bimpolars.crs import CRSLike, LinearUnit, engineering_crs
-from bimpolars.features import FEATURE_COLUMNS, FOOTPRINT_DTYPE, plan_outline, simple_features
+from bimpolars.features import FOOTPRINT_DTYPE, plan_outline, with_footprint
 from bimpolars.frame import (
     BBOX_DTYPE,
     MATERIAL_DTYPE,
@@ -43,7 +44,7 @@ from bimpolars.geobim import (
     with_geog,
 )
 from bimpolars.gltf import element_meshes_glb, triangles_glb
-from bimpolars.lightbim import LIGHTBIM_COLUMNS
+from bimpolars.lightbim import LIGHTBIM_COLUMNS, with_lightbim
 from bimpolars.properties import (
     PROPERTIES_DTYPE,
     prop,
@@ -60,7 +61,6 @@ __version__ = version("bimpolars")
 
 __all__ = [
     "BBOX_DTYPE",
-    "FEATURE_COLUMNS",
     "FOOTPRINT_DTYPE",
     "LIGHTBIM_COLUMNS",
     "MATERIAL_DTYPE",
@@ -87,12 +87,13 @@ __all__ = [
     "read_parquet",
     "read_speckle",
     "set_crs",
-    "simple_features",
     "to_crs",
     "triangles_glb",
     "unnest_properties",
     "version_objects",
+    "with_footprint",
     "with_geog",
+    "with_lightbim",
     "write_parquet",
 ]
 

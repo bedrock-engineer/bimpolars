@@ -33,7 +33,7 @@ BBOX_COLUMN = "bbox"
 
 FOOTPRINT_COLUMN = "footprint"
 """The plan outline of each element, a ``geopolars.MultiPolygonXYZ``, from
-``bimpolars.simple_features``."""
+``bimpolars.with_footprint``."""
 
 LIGHTBIM_COLUMN = "lightbim"
 """The structural-analysis reduction of each element, a ``geopolars.Wkb``: lines and polygons in
