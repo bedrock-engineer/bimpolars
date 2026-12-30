@@ -20,7 +20,8 @@ directly, and GeoPolars on its geometry columns.
 
 ## Columns
 
-Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
+Two things are obligatory: an `id`, and at least one geometry column in the
+[BIM CRS](reference/glossary.md#bim-crs). That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
 DataFrame when they share a BIM CRS. All other columns are optional:
 
