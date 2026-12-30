@@ -39,8 +39,7 @@ bim.write_parquet(site, "sixty5_geog.parquet")  # GeoParquet with geog as the pr
   user input such as `"EPSG:7415"`): it relabels the geometry columns and leaves the
   coordinates alone. The CRS must have three axes.
 - `to_crs(bimdf, crs)`: moves the model to another CRS with one pyproj transformation: the `mesh` matrices (see [Meshes and CRSs](../meshes.md)), the geometry columns in the BIM CRS
-  (`footprint` and `lightbim`; never `geog`) and the storey `elevation`s (at the plan center of the
-  model) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
+  (`footprint` and `lightbim`; never `geog`) move together, `bbox` is recomputed from the moved meshes (from the moved corners of
   the old `bbox` when the frame has no `mesh` column) and the footprints are kept inside it.
   The target must have three axes, `"EPSG:7415"` and not `"EPSG:28992"`, and a mesh can't go to
   longitude and latitude: use `with_geog` for the footprints.

@@ -9,12 +9,12 @@ directly, and GeoPolars on its geometry columns.
 
 <div class="frame-diagram dark:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-light.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-light.svg)
 
 </div>
 <div class="frame-diagram light:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, data columns such as class, name and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A storey is a row without geometry.](../../../assets/bim-dataframe-dark.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-dark.svg)
 
 </div>
 
@@ -27,13 +27,40 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | Column | What it holds |
 |---|---|
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
-| `name`, `properties` | The element's name, and its property and quantity sets |
-| `container`, `elevation` | The `id` of the storey the element is in, and the level of a storey |
+| `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
+| `properties` | Everything else that is known about the element, its name included |
 | `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
 | `bbox` | The box around the element, along the axes of the BIM CRS, to search quickly |
+
+## Properties
+
+Objects in one model have very different properties, so `properties` is one column that holds for each
+row only the properties it has: a Polars `Map` from the property's name to its value. The name starts with
+that of its set, as in `Pset_WallCommon.LoadBearing`. `prop` reads one property of every row, as a
+`"number"`, a `"boolean"` or `"text"`:
+
+```python
+walls = bimdf.filter(pl.col("class") == "IfcWallStandardCase")
+walls.select(bim.prop("name", "text"), bim.prop("Pset_WallCommon.LoadBearing", "boolean"))
+```
+
+The same kind of object mostly has the same properties. So filter one kind, and `unnest_properties`
+gives every property a column of its own, as in a layer of a GIS:
+
+```python
+bim.unnest_properties(walls)
+```
+
+`properties_series` makes the column from a list of dictionaries, when you build a BIM DataFrame yourself.
+
+## Parents
+
+`parent_id` says what a row is directly part of: a window points to its wall, the wall to its storey, the
+storey to its building. The parents are rows of the same DataFrame, so a join on `parent_id` finds them. The
+[IFC guide](guides/ifc.md#count-the-columns-per-storey) counts the columns per storey that way.
 
 ## The BIM CRS
 
@@ -74,8 +101,9 @@ bimpolars.set_crs(frame, crs)
 ```
 
 A CRS goes in in any form pyproj reads: PROJJSON, a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
-or WKT (`bimpolars.CRSLike`). `native_geom` and `elevation` don't name a CRS themselves, and are in
-the BIM CRS too. `geog` is always OGC:CRS84h.
+or WKT (`bimpolars.CRSLike`). `native_geom` doesn't name a CRS itself, and is in
+the BIM CRS too. The numbers in `properties` stay as the source gave them, in its units, also after
+`to_crs`. `geog` is always OGC:CRS84h.
 
 `bim.concat` stacks models in one BIM CRS, and refuses models in different ones: move them into one
 with `bim.to_crs`, or stack only their `geog`.

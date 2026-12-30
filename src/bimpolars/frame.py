@@ -31,6 +31,7 @@ from bimpolars.geometry import (
 )
 from bimpolars.geoparquet import GEOMETRY_COLUMNS, write_geoparquet
 from bimpolars.mesh import LAYOUT_3_MESH_DTYPE, layout_3_meshes
+from bimpolars.properties import ELEVATION_KEY, NAME_KEY, layout_4_properties
 
 # re-exported: the text the geometry dtypes hold, and the mesh dtype with its storage
 __all__ = ["MATERIAL_DTYPE", "MESH_DTYPE", "PRIMITIVE_DTYPE", "Mesh", "crs_text"]
@@ -45,16 +46,20 @@ geometry columns, and loses the column: bimpolars reads it and never writes it.
 METADATA_KEY = "bimpolars"
 """The Parquet file metadata key under which ``write_parquet`` stores its layout version."""
 
-METADATA_VERSION = 4
+METADATA_VERSION = 5
 """The layout version of the JSON under ``METADATA_KEY``.
 
+Version 5 stores ``properties`` as a Map (``bimpolars.properties.PROPERTIES_DTYPE``) with the
+element's name and a storey's elevation in it, and what an element is part of in ``parent_id``.
+Up to version 4 ``properties`` was a Struct per property set, ``name`` and ``elevation`` were
+columns, ``container`` held the storey, and ``footprint_ref`` the row a footprint lay at.
 Version 4 stores ``mesh`` as a ``bimpolars.Mesh``, glTF-shaped, and repeats the CRS of every
 ``Mesh`` column under ``columns``, the way GeoParquet 1.1 does for its geometry columns:
-``{"version": 4, "columns": {"mesh": {"crs": <PROJJSON>}}}``, for readers that do not know the
+``{"version": 5, "columns": {"mesh": {"crs": <PROJJSON>}}}``, for readers that do not know the
 extension type. Version 3 kept the CRS in the dtypes of the geopolars columns only, and its
 ``mesh`` as flat vertices, faces and styles. Version 2 kept the CRS in the ``CRS_COLUMN``
 column, and version 1 in the metadata, as ``{"version": 1, "crs": <PROJJSON>}``.
-``read_parquet`` reads all four, and turns the ``mesh`` of the older ones into a ``Mesh``.
+``read_parquet`` reads all five, and turns the columns of the older ones into those of version 5.
 """
 
 BBOX_DTYPE = pl.Struct(
@@ -99,11 +104,9 @@ it could read, in the source's order; null for a row whose body has none."""
 
 MODEL_COLUMNS: tuple[str, ...] = (
     "id",
-    "name",
+    "parent_id",
     "class",
     "properties",
-    "container",
-    "elevation",
     "native_geom",
     "mesh",
     "bbox",
@@ -121,8 +124,8 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
     columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``polars.geo.BoxXYZ``),
     ``mesh`` (a ``bimpolars.Mesh``), and ``footprint`` and ``lightbim`` once
     ``bimpolars.simple_features`` added them. The columns the readers fill are listed in
-    ``MODEL_COLUMNS``. ``geog`` is always OGC:CRS84h, and ``native_geom`` and ``elevation``
-    are in the BIM CRS of the others. The CRS is PROJJSON text in the dtypes
+    ``MODEL_COLUMNS``. ``geog`` is always OGC:CRS84h, and ``native_geom`` is in the
+    BIM CRS of the others. The CRS is PROJJSON text in the dtypes
     (``bimpolars.crs.crs_text``), so it travels with the rows through every polars operation,
     an empty frame included. Every bimpolars function checks its frame the way this one does.
 
@@ -147,7 +150,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
     polars' own ``write_parquet`` keeps every dtype and its CRS too, so ``read_parquet`` and
     polars read either file back; this one also writes the metadata that other readers need.
     The file metadata gets a ``METADATA_KEY`` entry with the layout version and the CRS of
-    the ``mesh`` column, ``{"version": 4, "columns": {"mesh": {"crs": <PROJJSON>}}}``
+    the ``mesh`` column, ``{"version": 5, "columns": {"mesh": {"crs": <PROJJSON>}}}``
     (``METADATA_VERSION``). ``mesh`` keeps its ``bimpolars.Mesh`` type in the file, as an
     Arrow extension type. The geometry columns are written by
     ``bimpolars.geoparquet.write_geoparquet``: ``footprint``, ``lightbim`` and ``geog`` as ISO
@@ -193,11 +196,13 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
 def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
     """Reads a DataFrame from a Parquet file that ``write_parquet`` or polars wrote.
 
-    A file of layout 3 or 4 has the CRS in the dtypes of its geometry columns, which also
+    A file of layout 3 to 5 has the CRS in the dtypes of its geometry columns, which also
     holds for one that polars wrote. A file of layout 2 has a ``bim_crs`` column, and one of
     layout 1 the CRS in its ``METADATA_KEY`` entry; both get the CRS on their geometry
     columns. The ``mesh`` of a file of layout 1 to 3 (flat vertices, faces and styles) becomes
-    a ``bimpolars.Mesh``, with a ``bbox`` that covers it.
+    a ``bimpolars.Mesh``, with a ``bbox`` that covers it. Of a file of layout 1 to 4, the
+    ``properties`` Struct becomes a Map with the ``name`` and ``elevation`` in it, ``container``
+    becomes ``parent_id``, and ``footprint_ref`` is left out.
 
     Args:
         source (str | Path | IO[bytes]): The path or binary file object to read.
@@ -212,7 +217,7 @@ def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
     raw = pl.read_parquet_metadata(source).get(METADATA_KEY)
     metadata = json.loads(raw) if raw is not None else {}
     version = metadata.get("version")
-    if raw is not None and version not in (1, 2, 3, METADATA_VERSION):
+    if raw is not None and version not in range(1, METADATA_VERSION + 1):
         raise ValueError(
             f"the {METADATA_KEY!r} metadata has layout version {version!r}; this version "
             f"of bimpolars reads 1 to {METADATA_VERSION}"
@@ -220,6 +225,8 @@ def read_parquet(source: str | Path | IO[bytes]) -> pl.DataFrame:
     if hasattr(source, "seek"):
         source.seek(0)
     frame = pl.read_parquet(source)
+    if (version or METADATA_VERSION) < 5 or isinstance(frame.schema.get("properties"), pl.Struct):
+        frame = _layout_5_columns(frame)
     frame = frame.with_columns(
         geo.from_wkb(column, GEOMETRY_TYPES[column]).alias(column)
         for column in GEOMETRY_COLUMNS
@@ -423,6 +430,19 @@ def bim_projjson(bimdf: pl.DataFrame) -> dict[str, Any]:
         ValueError: As ``bim_crs_text`` raises it.
     """
     return _projjson_of(bim_crs_text(bimdf))
+
+
+def _layout_5_columns(frame: pl.DataFrame) -> pl.DataFrame:
+    """The frame of layout 1 to 4 with ``parent_id`` and ``properties`` as they are now."""
+    if "properties" in frame.columns:
+        own = [column for column in (NAME_KEY, ELEVATION_KEY) if column in frame.columns]
+        properties = layout_4_properties(frame["properties"], frame.select(own))
+        frame = frame.with_columns(properties).drop(own)
+    frame = frame.drop("footprint_ref", strict=False)
+    if "container" in frame.columns and "parent_id" not in frame.columns:
+        frame = frame.rename({"container": "parent_id"})
+    order = [column for column in MODEL_COLUMNS if column in frame.columns]
+    return frame.select(*order, *(column for column in frame.columns if column not in order))
 
 
 def _legacy_crs(column: pl.Series) -> str | None:

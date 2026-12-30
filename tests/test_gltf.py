@@ -127,18 +127,18 @@ def y_up(xyz: Any) -> Any:
 
 @pytest.fixture
 def styled_model() -> pl.DataFrame:
-    column = {"id": "column", "class": "IfcColumn", "container": "storey"}
+    column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = styled(box(0, 0, 0, 500, 500, 3000), "Concrete", GREY)
-    beam = {"id": "beam", "class": "IfcBeam", "container": "storey"}
+    beam = {"id": "beam", "class": "IfcBeam", "parent_id": "storey"}
     beam["mesh"] = merged(
         styled(box(500, 0, 2500, 4500, 300, 3000), "Steel", BLUE),
         styled(box(4500, 0, 2500, 5000, 300, 3000), "Concrete", GREY),
     )
-    window = {"id": "window", "class": "IfcWindow", "container": "storey"}
+    window = {"id": "window", "class": "IfcWindow", "parent_id": "storey"}
     window["mesh"] = styled(box(1000, 0, 0, 2000, 100, 2000), "Glass", GLASS)
-    opening = {"id": "opening", "class": "IfcOpeningElement", "container": "storey"}
+    opening = {"id": "opening", "class": "IfcOpeningElement", "parent_id": "storey"}
     opening["mesh"] = styled(box(1000, -50, 0, 2000, 150, 2000), None, GREY)
-    grid = {"id": "grid", "class": "IfcGrid", "container": "storey"}
+    grid = {"id": "grid", "class": "IfcGrid", "parent_id": "storey"}
     return model([*SPATIAL, column, beam, window, opening, grid])
 
 

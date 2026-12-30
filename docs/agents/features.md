@@ -1,6 +1,6 @@
 # Footprints and GeoParquet
 
-`simple_features` (`src/bimpolars/features.py`) adds the `FEATURE_COLUMNS` `footprint_ref` and
+`simple_features` (`src/bimpolars/features.py`) adds the column
 `footprint`, and with `lightbim=True` the LightBIM columns ([lightbim.md](lightbim.md)).
 `src/bimpolars/geoparquet.py` builds the `geo` metadata that makes the written Parquet
 GeoParquet, and writes it (`write_geoparquet`).
@@ -15,8 +15,9 @@ GeoParquet, and writes it (`write_geoparquet`).
   empty polygon into a multipolygon as one empty part; `geometry.labelled` swaps every empty
   polygon or multipolygon WKB for `MULTIPOLYGON Z EMPTY` before `polars.geo.from_wkb`.
   shapely reads that back as `MULTIPOLYGON EMPTY` without z: check the WKT of geopolars.
-- `simple_features` outlines every mesh, openings included, and raises when a row's `container`
-  has no row in the frame ([frame.md](frame.md)).
+- `simple_features` outlines every mesh, openings included. A footprint lies flat at the lowest
+  z of its own mesh (`bbox.zmin`), so it depends on no other row and moves with the CRS. Up to
+  0.2.0 it lay at its storey's elevation, for which there was an `elevation` column (#15).
 - `plan_outline` leaves out sliver triangles (under 1e-9 of the extent squared): without that
   rule GEOS's robustness fallback leaves hairline gaps in outlines ([test-data.md](test-data.md),
   the architectural model). It retries a union that GEOS's floating-point overlay fails on
@@ -41,8 +42,7 @@ A geometry column that is listed in `geoparquet.GEOMETRY_COLUMNS` (`geog`, `foot
 `lightbim`) gets `geo` metadata on write, the first present one as the primary. `bbox` is the
 covering of the columns in the BIM CRS: the `geo` entry points readers at the column's x and
 y fields, which every footprint lies within, so that a spatial filter can skip row groups. A
-GeoParquet covering has no z slot, and the column's `zmin..zmax` is the mesh's, which a
-footprint flat at its storey's elevation often lies outside of; the column keeps all six. A
+GeoParquet covering has no z slot; the column keeps all six. A
 column `bbox` does not cover gets the x and y bounds of its own coordinates.
 
 `geog` has a CRS of its own and no covering ([geobim.md](geobim.md)).

@@ -119,7 +119,7 @@ def _(ifc, ifc_path):
 @app.cell
 def _(bim, model):
     # Every product of the IFC as one row: its mesh tessellated by ifcopenshell in the model's
-    # millimeters, its property sets as Structs, its storey as container
+    # millimeters, its name and property sets in properties, what it is part of in parent_id
     bimdf = bim.read_ifc(model)
     bimdf
     return (bimdf,)
@@ -321,12 +321,12 @@ def _(crs_label, pl, pyproj, sixty5):
 
 
 @app.cell
-def _(MAP_COLORS, folium, geometries, outline_layer, pl, sixty5):
+def _(MAP_COLORS, bim, folium, geometries, outline_layer, pl, sixty5):
     # Every element's footprint as bimpolars' geog: in longitude, latitude and ellipsoidal height
     # (OGC:CRS84h), what web maps and GeoJSON take
     features_plan = sixty5.filter(
         pl.col("geog").is_not_null(), pl.col("class") != "IfcOpeningElement"
-    ).select("id", "class", "name", "geog")
+    ).select("id", "class", bim.prop("name", "text"), "geog")
     _elements = outline_layer(
         geometries(features_plan["geog"]),
         features_plan.drop("geog").to_dicts(),
@@ -343,7 +343,7 @@ def _(MAP_COLORS, folium, geometries, outline_layer, pl, sixty5):
 
 @app.cell(hide_code=True)
 def _(pl, sixty5):
-    # Per element: its class, name, property sets, storey, LightBIM kind and bbox, without the
+    # Per element: its class, properties, parent, LightBIM kind and bbox, without the
     # other geometry
     element_data = sixty5.filter(
         pl.col("mesh").is_not_null() & (pl.col("class") != "IfcOpeningElement")

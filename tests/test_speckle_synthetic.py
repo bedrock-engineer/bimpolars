@@ -11,11 +11,17 @@ import numpy as np
 import polars as pl
 import pytest
 
-from bimpolars import MESH_DTYPE, Mesh, read_speckle, version_objects
+from bimpolars import (
+    MESH_DTYPE,
+    Mesh,
+    prop,
+    read_speckle,
+    version_objects,
+)
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import MODEL_COLUMNS, bim_projjson
 from bimpolars.mesh import UNSTYLED_RGBA
-from bimpolars.speckle import LEVEL_CLASS, OBJECT_SET, _material_style, _triangles
+from bimpolars.speckle import LEVEL_CLASS, _material_style, _triangles
 from tests.synthetic import mesh_rows
 
 BOX_VERTICES = [
@@ -351,9 +357,16 @@ def test_one_row_per_element_and_placements_fold(bare: pl.DataFrame) -> None:
         "Speckle.Core.Models.Instances.InstanceProxy",
         "Objects.Data.DataObject",
     ]
-    assert bare["name"].to_list() == ["Wall 1", "Door 1", None, None, None, None, "Beam"]
-    assert bare["container"].null_count() == 7
-    assert bare["elevation"].null_count() == 7
+    assert bare.select(prop("name", "text")).to_series().to_list() == [
+        "Wall 1",
+        "Door 1",
+        None,
+        None,
+        None,
+        None,
+        "Beam",
+    ]
+    assert bare["parent_id"].null_count() == 7
 
 
 def test_meshes_are_merged_scaled_and_triangulated(bare: pl.DataFrame) -> None:
@@ -483,19 +496,26 @@ def test_an_element_without_a_material_takes_its_layers() -> None:
     assert {"layer-topo", "layer-roads", "layer-water", "layer-other"}.isdisjoint(frame["id"])
 
 
+def plain(bimdf: pl.DataFrame, row_id: str) -> dict[str, Any]:
+    """The properties of a row, each as its one value."""
+    return {
+        key: next(value for value in fields.values() if value is not None)
+        for key, fields in row(bimdf, row_id)["properties"].items()
+    }
+
+
 def test_properties_layout(bare: pl.DataFrame) -> None:
-    psets = bare.schema["properties"].to_schema()
-    assert set(psets) == {OBJECT_SET, "properties", "properties.Parameters.Dimensions", "location"}
-    assert psets["properties"].to_schema() == {"elementId": pl.Float64, "tags": pl.List(pl.String)}
-    assert psets["properties.Parameters.Dimensions"].to_schema() == {"Width": pl.Float64}
-    assert psets[OBJECT_SET].to_schema() == {"family": pl.String}
-    assert psets["location"].to_schema() == {"x": pl.Float64, "y": pl.Float64, "units": pl.String}
-    door = row(bare, "d1")["properties"]
-    assert door["properties"] == {"elementId": 7.0, "tags": ["a", "b"]}
-    assert door[OBJECT_SET] == {"family": "Single"}
-    assert door["properties.Parameters.Dimensions"] == {"Width": 900.0}
-    wall = row(bare, "w1")["properties"]
-    assert all(value is None for value in wall.values())
+    assert plain(bare, "d1") == {
+        "name": "Door 1",
+        "object.family": "Single",
+        "properties.elementId": 7.0,
+        "properties.tags": '["a", "b"]',
+        "properties.Parameters.Dimensions.Width": 900.0,
+        "location.x": 1.0,
+        "location.y": 2.0,
+        "location.units": "mm",
+    }
+    assert plain(bare, "w1") == {"name": "Wall 1"}
 
 
 def test_bundle_fills_class_name_properties_and_levels(bundled: pl.DataFrame) -> None:
@@ -503,10 +523,11 @@ def test_bundle_fills_class_name_properties_and_levels(bundled: pl.DataFrame) ->
     assert frame["id"].to_list() == ["level-7", "w1", "d1", "col-1", "i2", "m1", "e1", "beam"]
     level = row(bundled, "level-7")
     assert level["class"] == LEVEL_CLASS
-    assert level["name"] == "Level 1"
-    assert level["elevation"] == 3000.0  # the bundle is in metres, the model in millimetres
+    assert plain(bundled, "level-7")["name"] == "Level 1"
+    # the bundle is in metres, the model in millimetres
+    assert plain(bundled, "level-7")["elevation"] == 3000.0
     assert level["mesh"] is None
-    assert frame["container"].to_list() == [
+    assert frame["parent_id"].to_list() == [
         None,
         "level-7",
         None,
@@ -520,15 +541,16 @@ def test_bundle_fills_class_name_properties_and_levels(bundled: pl.DataFrame) ->
     assert row(bundled, "w1")["class"] == "Walls"
     assert row(bundled, "d1")["class"] == "Doors"
     assert row(bundled, "col-1")["class"] == "Columns"
-    assert row(bundled, "col-1")["name"] == "Column 1"
+    assert plain(bundled, "col-1")["name"] == "Column 1"
     assert row(bundled, "e1")["class"] == "Walls"
     assert row(bundled, "i2")["class"] == "Speckle.Core.Models.Instances.InstanceProxy"
-    column = row(bundled, "col-1")["properties"]
-    assert column[OBJECT_SET] == {"family": "Round"}
+    column = plain(bundled, "col-1")
+    assert column["object.family"] == "Round"
     # the instance value wins over the type's; the type adds what the instance lacks
-    assert column["properties.Parameters.Dimensions"] == {"Length": 3000.0, "Width": None}
-    assert column["properties"]["elementId"] == 99.0
-    assert row(bundled, "w1")["properties"]["properties"]["elementId"] == 42.0
+    assert column["properties.Parameters.Dimensions.Length"] == 3000.0
+    assert "properties.Parameters.Dimensions.Width" not in column
+    assert column["properties.elementId"] == 99.0
+    assert plain(bundled, "w1")["properties.elementId"] == 42.0
     assert bim_projjson(bundled)["name"] == "synthetic model coordinates"
     assert bim_projjson(bundled)["datum"]["name"] == "Revit survey point"
     assert (
@@ -589,9 +611,9 @@ def test_bundle_elements_without_an_object_get_rows() -> None:
     ]
     wall = row(bimdf, "cw1")
     assert wall["class"] == "Walls"
-    assert wall["name"] == "Curtain Wall 1"
-    assert wall["container"] == "level-7"
-    assert wall["properties"][OBJECT_SET] == {"family": "Curtain Wall"}
+    assert plain(bimdf, "cw1")["name"] == "Curtain Wall 1"
+    assert wall["parent_id"] == "level-7"
+    assert plain(bimdf, "cw1")["object.family"] == "Curtain Wall"
     assert wall["mesh"] is None and wall["bbox"] is None
     assert read_speckle(model_objects())["id"].to_list()[-1] == "beam"
 
@@ -651,20 +673,40 @@ def test_the_bundle_types_values_per_path() -> None:
     wall = next(obj for obj in objects if obj["id"] == "wall")
     wall["properties"] = {"Identity Data": {"Mark": 129.0}}  # as specklepy builds it
     bimdf = read_speckle(objects, tables)
-    schema = bimdf.schema["properties"].to_schema()
-    assert schema[identity].to_schema() == {
-        "Mark": pl.String,
-        "Fire Rated": pl.Boolean,
-        "Type Mark": pl.String,
+    marks = {
+        row_id: {
+            key.removeprefix(f"{identity}."): value
+            for key, value in plain(bimdf, row_id).items()
+            if key.startswith(identity)
+        }
+        for row_id in ("w1", "col-1", "e1")
     }
-    assert schema["properties"].to_schema()["elementId"] == pl.Float64
-    sets = {row_id: row(bimdf, row_id)["properties"][identity] for row_id in ("w1", "col-1", "e1")}
-    assert sets == {
+    assert marks == {
         "w1": {"Mark": "129", "Fire Rated": True, "Type Mark": "12"},
         "col-1": {"Mark": "104A", "Fire Rated": False, "Type Mark": "B"},
-        "e1": {"Mark": "007", "Fire Rated": None, "Type Mark": None},
+        "e1": {"Mark": "007"},
     }
-    assert row(bimdf, "e1")["name"] == "192754"
+    assert plain(bimdf, "w1")["properties.elementId"] == 42.0
+    assert plain(bimdf, "e1")["name"] == "192754"
+
+
+def test_an_element_points_to_what_it_is_part_of() -> None:
+    # SUBELEMENT (3) from the wall to the column and from the column to the empty instance,
+    # which is on no level itself
+    tables = bundle_tables()
+    part_of = pl.DataFrame({"rel": [3, 3], "src": [0, 1], "dst": [1, 2], "ord": [0, 0]})
+    tables["envelope.relations"] = pl.concat([tables["envelope.relations"], part_of])
+    bimdf = read_speckle(model_objects(), tables)
+    assert row(bimdf, "w1")["parent_id"] == "level-7"
+    assert row(bimdf, "col-1")["parent_id"] == "w1"
+    assert row(bimdf, "e1")["parent_id"] == "col-1"
+    # a wall on no level leaves the column its own level, so that no element loses it
+    relations = tables["envelope.relations"]
+    tables["envelope.relations"] = relations.filter((pl.col("rel") != 7) | (pl.col("src") != 0))
+    bimdf = read_speckle(model_objects(), tables)
+    assert row(bimdf, "w1")["parent_id"] is None
+    assert row(bimdf, "col-1")["parent_id"] == "level-7"
+    assert row(bimdf, "e1")["parent_id"] == "col-1"
 
 
 def test_envelope_kinds_and_relations_are_looked_up_by_name() -> None:
@@ -680,7 +722,7 @@ def test_envelope_kinds_and_relations_are_looked_up_by_name() -> None:
     )
     renumbered = read_speckle(model_objects(), tables)
     assert renumbered["id"][0] == "level-7"
-    assert row(renumbered, "w1")["container"] == "level-7"
+    assert row(renumbered, "w1")["parent_id"] == "level-7"
     assert [style["name"] for style in row(renumbered, "col-1")["mesh"]["styles"]] == ["Concrete"]
     # without the lookup tables the renumbered bundle has no levels
     del tables["envelope.node_kinds"], tables["envelope.rel_types"]

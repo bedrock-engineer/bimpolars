@@ -20,8 +20,7 @@ import bimpolars as bim
 bimdf = bim.read_ifc("your-model.ifc")
 ```
 
-You get the columns `id`, `name`, `class`, `properties`, `container`, `elevation`, `native_geom`,
-`mesh` and `bbox`. The geometry stays in the coordinates and the length unit of the file.
+You get the columns `id`, `parent_id`, `class`, `properties`, `native_geom`, `mesh` and `bbox`. The geometry stays in the coordinates and the length unit of the file.
 
 :::caution[It doesn't read where the model is]
 IFC can say where a model is on earth, in an `IfcMapConversion`. `read_ifc` ignores that for now, so
@@ -68,17 +67,16 @@ touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys ha
 
 ## Count the columns per storey
 
-`bimdf` is a Polars DataFrame, so you can query it like any other. The storeys are rows too, and the `container` of an element
-is the `id` of its storey, so a join gives every column its storey. (`container` is due to become
-`parent_id`, see [issue 57](https://github.com/bedrock-engineer/bimpolars/issues/57).)
+`bimdf` is a Polars DataFrame, so you can query it like any other. The storeys are rows too, and the
+`parent_id` of a column is the `id` of its storey, so a join gives every column its storey:
 
 ```python
 storeys = bimdf.filter(pl.col("class") == "IfcBuildingStorey").select(
-    container="id", storey="name", level="elevation"
+    parent_id="id", storey=bim.prop("name", "text"), level=bim.prop("elevation", "number")
 )
 (
     bimdf.filter(pl.col("class") == "IfcColumn")
-    .join(storeys, on="container")
+    .join(storeys, on="parent_id")
     .group_by("storey", "level")
     .len("columns")
     .sort("level")
@@ -106,17 +104,16 @@ The levels are in millimeters, because this model is. bimpolars keeps the length
 
 ## Read the properties
 
-`properties` holds the property and quantity sets, each as a Struct. Which sets there are depends on
-the software that wrote the file. This one has the type of a beam in `Reference`, and its volume in
-cubic meters in `NetVolume`:
+`properties` holds the name of an element and its property and quantity sets. `prop` reads one property,
+by the name of its set and its own name. Which sets there are depends on the software that wrote the file.
+This one has the type of a beam in `Reference`, and its volume in cubic meters in `NetVolume`:
 
 ```python
-properties = pl.col("properties").struct
 (
     bimdf.filter(pl.col("class") == "IfcBeam")
     .select(
-        reference=properties.field("Pset_BeamCommon").struct.field("Reference"),
-        volume=properties.field("BaseQuantities").struct.field("NetVolume"),
+        reference=bim.prop("Pset_BeamCommon.Reference", "text"),
+        volume=bim.prop("BaseQuantities.NetVolume", "number"),
     )
     .group_by("reference")
     .agg(beams=pl.len(), volume=pl.col("volume").sum().round(1))
@@ -138,6 +135,12 @@ shape: (5, 3)
 │ balk HE_gen_HEA400              ┆ 6     ┆ 2.1    │
 │ balk eenzijdige sponning_gen_5… ┆ 1     ┆ 1.0    │
 └─────────────────────────────────┴───────┴────────┘
+```
+
+To see everything the beams have, give each property a column of its own:
+
+```python
+bim.unnest_properties(bimdf.filter(pl.col("class") == "IfcBeam"))
 ```
 
 ## Place it on earth
