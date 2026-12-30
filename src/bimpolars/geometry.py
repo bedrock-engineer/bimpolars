@@ -10,7 +10,7 @@ type of its own and is in the BIM CRS of the others.
 
 ``mesh`` is no geopolars type: geopolars has no mesh. It is ``Mesh``, an Arrow extension type
 that bimpolars registers with polars the way geopolars registers its own, named
-``bedrock.geomesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
+``geomesh.mesh``, with the CRS in the same GeoArrow-style metadata (``{"crs": ...}``). Its
 storage, ``MESH_DTYPE``, mirrors a glTF mesh placed by one node: a ``matrix`` from the mesh's
 own coordinates into the CRS, and glTF primitives with float32 positions.
 """
@@ -93,10 +93,11 @@ gives every vertex in the CRS. A row is one flat node: its matrix goes straight 
 so a filtered or joined frame keeps every element in place.
 """
 
-MESH_EXTENSION = "bedrock.geomesh"
+MESH_EXTENSION = "geomesh.mesh"
 """The Arrow extension name of ``Mesh``, as Parquet and Arrow store it.
 
-Not named after bimpolars, because the type fits any mesh with a CRS, not only a building's."""
+Named after its spec, https://bedrock-engineer.github.io/geomesh/, because the type fits any mesh
+with a CRS, not only a building's."""
 
 OLD_MESH_EXTENSION = "bimpolars.mesh"
 """The name of the same type up to bimpolars 0.2, which files written with it still have."""
@@ -118,10 +119,6 @@ class Mesh(pl.datatypes.BaseExtension):
 
     def __init__(self, *, crs: str | None = None) -> None:
         super().__init__(name=MESH_EXTENSION, storage=MESH_DTYPE, metadata=_crs_metadata(crs))
-
-    def _string_repr(self) -> str:
-        """The name in a table's header, which polars would cut to ``bedrock.ge..``."""
-        return self.ext_name()
 
 
 def _crs_metadata(crs: str | None) -> str | None:
