@@ -67,6 +67,7 @@ def test_the_crs_is_in_the_geometry_dtypes(small: pl.DataFrame) -> None:
     assert small.schema["bbox"].ext_storage() == BBOX_DTYPE
     assert small.schema["mesh"] == Mesh(crs=text)
     assert small.schema["mesh"].ext_storage() == MESH_DTYPE
+    assert "ext[geomesh.mesh]" in str(small.select("mesh"))
     assert bim_projjson(small)["type"] == "EngineeringCRS"
     assert bim_crs(small) == pyproj.CRS.from_json_dict(bim_projjson(small))
     # the mesh alone carries the CRS too
@@ -168,7 +169,7 @@ def test_arrow_readers_see_the_crs(small: pl.DataFrame) -> None:
     table = pyarrow.table(small)
     assert table.num_rows == 2
     assert table.schema.field("bbox").metadata[b"ARROW:extension:name"] == b"geoarrow.box"
-    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"bedrock.mesh"
+    assert table.schema.field("mesh").metadata[b"ARROW:extension:name"] == b"geomesh.mesh"
 
 
 def layout_4_columns(frame: pl.DataFrame) -> pl.DataFrame:
@@ -254,14 +255,14 @@ def test_parquet_of_another_layout_version_is_refused(small: pl.DataFrame, tmp_p
 
 
 def test_a_mesh_under_its_old_name_still_reads(small: pl.DataFrame, tmp_path) -> None:
-    """Up to bimpolars 0.2 the extension type was named after bimpolars, not Bedrock."""
+    """Up to bimpolars 0.2 the extension type was named after bimpolars, not the spec."""
     metadata = small.schema["mesh"].ext_metadata()
     old_dtype = pl.Extension(OLD_MESH_EXTENSION, MESH_DTYPE, metadata)
     old = small.with_columns(pl.col("mesh").ext.storage().ext.to(old_dtype))
     path = tmp_path / "old_name.parquet"
     write_parquet(old, path)
     back = read_parquet(path)
-    assert back.schema["mesh"].ext_name() == "bedrock.mesh"
+    assert back.schema["mesh"].ext_name() == "geomesh.mesh"
     assert back.equals(small)
     assert back.schema == small.schema
     # polars leaves the old name on, which bimpolars still takes for a mesh and can stack
