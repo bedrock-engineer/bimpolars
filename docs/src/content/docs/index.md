@@ -19,16 +19,16 @@ hero:
 ## The BIM DataFrame
 
 A [BIM DataFrame](bim-dataframe.md) holds building elements, one per row, with an id and geometry in
-one known coordinate reference system: the BIM CRS.
+one known coordinate reference system: the [BIM CRS](reference/glossary.md#bim-crs).
 
 <div class="frame-diagram dark:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-light.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. The storey has no geometry, and the last row, a solid from CAD software, has no class or parent.](../../../assets/bim-dataframe-light.svg)
 
 </div>
 <div class="frame-diagram light:sl-hidden">
 
-![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.](../../../assets/bim-dataframe-dark.svg)
+![A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. The storey has no geometry, and the last row, a solid from CAD software, has no class or parent.](../../../assets/bim-dataframe-dark.svg)
 
 </div>
 

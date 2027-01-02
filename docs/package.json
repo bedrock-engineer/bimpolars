@@ -4,7 +4,10 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "api": "uv run --only-group docs python ../scripts/api_page.py",
+    "predev": "pnpm api",
     "dev": "astro dev",
+    "prebuild": "pnpm api",
     "build": "astro build",
     "preview": "astro preview"
   },
@@ -14,6 +17,9 @@
     "@fontsource/figtree": "^5.3.0",
     "@fontsource/source-code-pro": "^5.3.0",
     "astro": "^7.3.2",
+    "github-slugger": "^2.0.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-string": "^4.0.0",
     "starlight-links-validator": "^0.26.0",
     "unist-util-visit": "^5.0.0"
   }

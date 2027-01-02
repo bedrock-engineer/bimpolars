@@ -3,7 +3,7 @@ title: Meshes and CRSs
 description: How a mesh is stored, what to_crs does to it, and which CRSs it can go to.
 ---
 
-A mesh is a shape and a place, kept apart. That's why `bim.to_crs` can move a whole model without
+A [mesh](reference/glossary.md#mesh) is a shape and a place, kept apart. That's why `bim.to_crs` can move a whole model without
 touching a single vertex.
 
 ## A shape and a matrix
@@ -20,7 +20,7 @@ touching a single vertex.
 </div>
 
 - **`positions`** are the vertices in the element's own coordinates, close to its own origin.
-- **`matrix`** puts that shape in its place in the BIM CRS.
+- **`matrix`** puts that shape in its place in the [BIM CRS](reference/glossary.md#bim-crs).
 
 Two equal columns have the same positions and a different matrix, so repeated shapes are easy to
 find. The structural model of [Sixty5](guides/ifc.md) has 2,647 meshes, but only 1,211 different
@@ -44,7 +44,7 @@ shape: (1, 1)
 
 A primitive holds the positions, the triangles and the material. A mesh has one for every material.
 
-The layout is glTF's, so positions are in meters with y up, and the matrix also turns them to z up
+The layout is [glTF](reference/glossary.md#gltf)'s, so positions are in meters with y up, and the matrix also turns them to z up
 and to the unit of the CRS. Positions are 32-bit numbers, as graphics cards want them. That's
 precise enough because they stay small. The large numbers, such as RD coordinates, are in the 64-bit
 matrix.
@@ -58,8 +58,35 @@ to 0.01 mm. The copies become exactly equal, so `n_unique` and `group_by` find t
 A vertex moves by at most 0.005 mm along each axis. That's nothing for a building, but it can matter
 for a small, precise part. Only positions are rounded, never the matrix.
 
-The mesh type itself doesn't round. In Parquet and Arrow it's called `bedrock.mesh`, and a mesh
-that you put in the column yourself keeps its positions.
+The mesh type itself doesn't round: a mesh that you put in the column yourself keeps its positions.
+
+## Meshes from other tools
+
+In Parquet and Arrow the type of the `mesh` column is called `geomesh.mesh`, after the
+[geomesh spec](https://bedrock-engineer.github.io/geomesh/). Any tool can write such a column, and
+`bim.read_parquet` reads it. The telescope dish of that site was made without bimpolars and has
+textures:
+
+```python
+dish = bim.read_parquet("dish.parquet")
+primitives = dish.select(mesh.field("primitives").list.first()).to_series()
+primitives.struct.fields
+```
+
+```text
+['positions', 'normals', 'indices', 'material', 'texcoord_0']
+```
+
+`read_ifc` and `read_speckle` never fill `texcoord_0`, the place of every vertex on the image of a
+texture. bimpolars doesn't use such extra fields, but it keeps them: they are still there after
+`filter`, `to_crs`, `bim.concat` and `write_parquet`.
+
+- **Images in a separate table** aren't copied. The `mesh` column only stores where that table is,
+  often as a path relative to the Parquet file. If you write the `mesh` column to another folder, copy
+  the table with the images too.
+- **`bim.concat`** can't stack two models that each have their own table with images, because a column
+  can point to only one. You get an error.
+- **`bim.element_meshes_glb`** doesn't write textures yet, only the color of each material.
 
 ## What `to_crs` does
 
@@ -77,7 +104,7 @@ needs depends on the move.
 
 </div>
 
-- **An affine move** only shifts, turns and scales. One matrix does that exactly, and every row gets
+- **An [affine](reference/glossary.md#affine-transformation) move** only shifts, turns and scales. One matrix does that exactly, and every row gets
   the same one. From a georeferenced BIM CRS to the map grid it's placed on is such a move.
 - **A non-affine move** also bends, because the earth is curved. One matrix for the whole model would
   be 5 mm off at 250 m and 78 mm at 1 km. So every element gets its own, fitted to where PROJ puts
@@ -105,9 +132,9 @@ A mesh can go to any CRS with three axes that are all lengths.
 
 </div>
 
-- **A map grid with heights**, such as RD New + NAP, to combine a model with maps, terrain and
+- **A [map grid](reference/glossary.md#map-grid) with heights**, such as [RD New + NAP](reference/glossary.md#rd-new-and-nap), to combine a model with maps, terrain and
   boreholes.
-- **ECEF**, with its origin at the center of the earth, for a globe such as CesiumJS.
+- **[ECEF](reference/glossary.md#earth-centered-coordinates-ecef)**, with its origin at the center of the earth, for a globe such as CesiumJS.
 - **Not longitude and latitude.** Their axes are in degrees, which makes no sense for a shape in 3D:
 
 ```python

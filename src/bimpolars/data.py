@@ -27,16 +27,16 @@ _URL = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 """A URL, as opposed to a bucket key or a path (a Windows drive is one letter and a colon)."""
 
 SIXTY5_STRUCTURAL = "sixty5_O-S1-CON-structural-engineering.ifc"
-"""Sixty5 (Strijp-S, Eindhoven) structural model: IFC2X3 in millimetres, 2647 elements."""
+"""Sixty5 (Strijp-S, Eindhoven) structural model: IFC2X3 in millimeters, 2647 elements."""
 
 SIXTY5_PREFAB_FACADE = "sixty5_O-S1-BWK-BIM-prefab-facade.ifc"
-"""Sixty5 prefab facade model: IFC2X3 in millimetres, 1055 elements."""
+"""Sixty5 prefab facade model: IFC2X3 in millimeters, 1055 elements."""
 
 SIXTY5_ARCHITECTURAL = "sixty5_O-S1-BWK-BIM-architectural.ifc"
 """Sixty5 architectural model: IFC2X3, 343 MB; tests that read it are marked ``slow``."""
 
 RVT_ADVANCED_SAMPLE_ARCH = "rvt-advanced-sample-arch.ifc"
-"""Revit Advanced Sample Project, architecture: IFC2X3 in millimetres, 5696 elements."""
+"""Revit Advanced Sample Project, architecture: IFC2X3 in millimeters, 5696 elements."""
 
 RVT_SPECKLE_V3_OBJECTS = "rvt-advanced-sample/speckle-v3-objects.parquet"
 """The v3 objects of the Revit Advanced Sample versions on app.speckle.systems, one row per
@@ -101,7 +101,7 @@ RVT_SPECKLE_ARCH = SpeckleVersion(
     "363cae173a", "d5e5bacdde", f"{_RVT_BUNDLES}/363cae173a/d5e5bacdde/advanced_sample_project_arch"
 )
 """Revit Advanced Sample Project, architecture, on Speckle: 13,194 v3 objects, 5872 bundle
-objects on 5 levels, in millimetres."""
+objects on 5 levels, in millimeters."""
 
 RVT_SPECKLE_STR = SpeckleVersion(
     "35e9a2fa3b", "b66058b4d1", f"{_RVT_BUNDLES}/35e9a2fa3b/b66058b4d1/advanced_sample_project_str"
@@ -117,7 +117,7 @@ RVT_SPECKLE_IFC = SpeckleVersion(
     "e7f5f7f943", "5cb009bb77", f"{_RVT_BUNDLES}/e7f5f7f943/5cb009bb77/rvt-advanced-sample-arch"
 )
 """``RVT_ADVANCED_SAMPLE_ARCH`` received by Speckle's IFC importer: 9730 v3 objects in
-metres, 5569 bundle objects on 5 levels; the bundle (ifc schema 1.2) has no ``REVIT_TABLES``."""
+meters, 5569 bundle objects on 5 levels; the bundle (ifc schema 1.2) has no ``REVIT_TABLES``."""
 
 
 def data_dir() -> Path:
@@ -208,8 +208,9 @@ def fetch_bundle(prefix: str, *, download: bool = True) -> Path:
             or its URL in the bucket (``bucket_key``): every table of
             ``BUNDLE_TABLES`` is fetched as ``<prefix>.<table>.parquet``, except the
             ``REVIT_TABLES`` that the bucket does not have (an IFC file's bundle) or,
-            with ``download`` False, the folder does not. Overflow geometry shards are not
-            fetched (see ``BUNDLE_TABLES``).
+            with ``download`` False, the folder does not. A bundle with more than 1.5 GiB of
+            geometry has overflow shards, ``<prefix>.geometries.<N>.parquet``, which are not
+            fetched: read such a bundle from a complete folder instead.
         download (bool): Whether to download the tables that are not in ``data_dir``.
 
     Returns:

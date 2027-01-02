@@ -64,6 +64,29 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .frame-diagram { overflow-x: auto; }
 .frame-diagram img { min-width: 40rem; }
 
+/* A link to a glossary term, and the card with its definition (src/components/popup-link.js) */
+popup-link a {
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.popup-card {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 24px));
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.5rem;
+  background: var(--sl-color-bg-nav);
+  box-shadow: var(--sl-shadow-md);
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-sm);
+  line-height: 1.5;
+}
+.popup-card a { display: block; margin-bottom: 0.125rem; color: var(--sl-color-white); font-weight: 600; }
+
 /* The home page: a short hero, so that the demo is in sight without scrolling */
 .hero { padding-block: 1.5rem 0.5rem; gap: 1rem; }
 .hero .copy { gap: 0.75rem; }

@@ -22,7 +22,7 @@ from bimpolars.geometry import FOOTPRINT_COLUMN, GEOG_COLUMN, from_geometries
 from bimpolars.mesh import mesh_arrays
 
 FOOTPRINT_DTYPE = geo.MultiPolygonXYZ
-"""The geopolars type of the ``footprint`` column, labelled with the BIM CRS:
+"""The geopolars type of the ``footprint`` column, labeled with the BIM CRS:
 ``FOOTPRINT_DTYPE(crs=bimpolars.frame.bim_crs_text(bimdf))`` is its dtype."""
 
 _SLIVER = 1e-9
@@ -33,12 +33,13 @@ a sliver (a face that is vertical up to rounding) and is left out of the outline
 def with_footprint(bimdf: pl.DataFrame) -> pl.DataFrame:
     """Adds ``footprint``: the outline of every mesh in plan.
 
-    The ``footprint`` column is a ``polars.geo.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labelled
+    The ``footprint`` column is a ``polars.geo.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labeled
     with the BIM CRS. It is the union of the mesh's triangles projected to the XY plane, so holes
     and separate parts survive, lying flat at the lowest z of the mesh. A mesh whose triangles are
     all vertical has no plan area and gets ``MULTIPOLYGON Z EMPTY``; a row without a mesh gets
     null. Every mesh is outlined, an ``IfcOpeningElement``'s void included: filter openings out
-    first for a plan of the elements.
+    first for a plan of the elements. ``bimpolars.geometry.geometries(bimdf["footprint"])`` gives
+    the footprints as shapely geometries.
 
     A ``geog`` column (the footprints in OGC:CRS84h of ``bimpolars.with_geog``) is dropped, since
     it was the previous footprint's: run ``with_geog`` again on the result.
@@ -69,13 +70,13 @@ def with_footprint(bimdf: pl.DataFrame) -> pl.DataFrame:
 def plan_outline(vertices: np.ndarray, faces: np.ndarray) -> shapely.Geometry:
     """The outline of a triangle mesh in plan: the union of its triangles projected to XY.
 
-    A triangle whose plan area is below ``_SLIVER`` times the square of the mesh's plan
+    A triangle whose plan area is below 1e-9 times the square of the mesh's plan
     extent is a sliver, a face that is vertical up to rounding, and is left out. The outline
     never leaves the mesh's bounding box in plan, so the ``bbox`` column covers it: when
     GEOS's robustness fallback rounds a vertex of the union a step outwards, the outline is
     clamped back to the box. When GEOS's floating-point overlay fails altogether on a mesh
     (it can, on many nearly coincident triangles), the union is redone on a grid of
-    ``_SLIVER`` times the extent, which is the fixed-precision overlay that cannot fail.
+    1e-9 times the extent, which is the fixed-precision overlay that cannot fail.
 
     Args:
         vertices (np.ndarray): The mesh's vertices, shape ``(n, 3)``.

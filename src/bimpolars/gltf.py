@@ -71,17 +71,18 @@ def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
 
     Every row with a mesh is written, except the ``EXCLUDED_CLASSES`` (an
     ``IfcOpeningElement`` carries the mesh of the void it cuts). The vertices go from the
-    model's length unit (the unit of the CRS's axes) to glTF's metres. The faces
+    model's length unit (the unit of the CRS's axes) to glTF's meters. The faces
     are grouped by material, ``(name, base_color)`` of the meshes' primitives, into one
-    primitive each, with one material per name and colour (``alphaMode`` BLEND when the colour is
+    primitive each, with one material per name and color (``alphaMode`` BLEND when the color is
     translucent, double sided, matte), so that a viewer renders the model the way its authoring
-    tool coloured it.
+    tool colored it. A material without a ``base_color`` is white, as in glTF. Textures, normals
+    and vertex colors in the ``mesh`` column are not written.
 
     The scene is one root node that turns the model y-up (``Y_UP_ROTATION``), with one
     child node holding the mesh. The root node is named after the CRS and carries it as
     ``extras.crs``, next to ``extras.unit``, the ``UNIT`` of the vertex data: the CRS keeps
-    its own unit (millimetres for most IFCs) while the data under the node is in metres. The
-    child is translated to the centre of the written vertices' bounding box and the vertex data
+    its own unit (millimeters for most IFCs) while the data under the node is in meters. The
+    child is translated to the center of the written vertices' bounding box and the vertex data
     is relative to it, so that the float32 vertices of a model far from its origin
     (georeferenced in a projected CRS, for instance) keep their precision.
 
@@ -104,7 +105,6 @@ def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
         ValueError: If the frame has no ``mesh`` column.
         ValueError: If the frame has not exactly one BIM CRS; a frame without rows has none.
         ValueError: If the CRS has no linear unit.
-        ValueError: If a material has no ``base_color``.
         ValueError: If an index of a primitive points past its positions.
     """
     projjson = bim_projjson(bimdf)
@@ -137,16 +137,16 @@ def element_meshes_glb(bimdf: pl.DataFrame, *, normals: bool = True) -> bytes:
 
 
 def triangles_glb(groups: Mapping[str, tuple[npt.ArrayLike, Sequence[float]]]) -> bytes:
-    """Writes groups of triangles in metres, z up, as flat-shaded binary glTF.
+    """Writes groups of triangles in meters, z up, as flat-shaded binary glTF.
 
     Each group becomes one primitive with one material, for terrain, extruded footprints or
     any geometry that is not in a BIM DataFrame. The scene is laid out as in
     ``element_meshes_glb``: a root node that turns the triangles y-up and a child node at
-    the centre of the written vertices' bounding box.
+    the center of the written vertices' bounding box.
 
     Args:
         groups (Mapping[str, tuple[npt.ArrayLike, Sequence[float]]]): Per material name, the
-            triangles as an ``(n, 3, 3)`` array of corner coordinates in metres and the colour as
+            triangles as an ``(n, 3, 3)`` array of corner coordinates in meters and the color as
             RGB or RGBA in 0..1.
 
     Returns:
@@ -154,7 +154,7 @@ def triangles_glb(groups: Mapping[str, tuple[npt.ArrayLike, Sequence[float]]]) -
 
     Raises:
         ValueError: If an array is not ``(n, 3, 3)``.
-        ValueError: If a colour is not three or four values in 0..1.
+        ValueError: If a color is not three or four values in 0..1.
     """
     parsed: list[tuple[str, _Floats, tuple[float, float, float, float]]] = []
     for name, (triangles, colour) in groups.items():
@@ -194,17 +194,15 @@ def _geometry(meshes: pl.Series, scale: float) -> tuple[_Floats, _Ints, list[_Ma
         index of its material.
 
     Raises:
-        ValueError: If a material has no ``base_color``.
         ValueError: As ``bimpolars.mesh.mesh_arrays`` raises it, for a malformed mesh.
     """
     arrays = mesh_arrays(meshes)
     vertices = np.ascontiguousarray(arrays.vertices * scale)
     face_rows = np.repeat(np.arange(len(meshes)), np.diff(arrays.face_offsets))
     faces = arrays.faces + arrays.vertex_offsets[face_rows][:, None]
-    if arrays.materials.struct.field("base_color").null_count():
-        raise ValueError("every material needs a base_color")
     names = arrays.materials.struct.field("name").to_list()
     colours = arrays.materials.struct.field("base_color").to_numpy().reshape(-1, 4)
+    colours = np.where(np.isnan(colours), np.float32(1), colours)  # white, glTF's default
     keys: list[_Material] = [
         (name, _shortest(colour)) for name, colour in zip(names, colours, strict=True)
     ]

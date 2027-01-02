@@ -4,10 +4,10 @@ description: Read a Speckle version into a DataFrame.
 ---
 
 `read_speckle` reads a [Speckle](https://speckle.systems) version without specklepy, from the
-version's v3 objects: the JSON graph of a root collection, `DataObject`s with their
-`displayValue` meshes, and instances (`InstanceProxy`, `InstanceDefinitionProxy`). The objects
+version's [v3 objects](../reference/glossary.md#speckle-v3-objects): the JSON graph of a root collection, `DataObject`s with their
+`displayValue` meshes, and [instances](../reference/glossary.md#speckle-instance) (`InstanceProxy`, `InstanceDefinitionProxy`). The objects
 come from a local copy of a Speckle download (`version_objects`), or from the version's
-*bundle*, the Parquet tables Speckle 4 publishes instead, built into objects with specklepy by
+[bundle](../reference/glossary.md#speckle-bundle), the Parquet tables Speckle 4 publishes instead, built into objects with specklepy by
 `bimpolars.speckle.bundle_objects` (the `[speckle]` extra).
 
 ```python

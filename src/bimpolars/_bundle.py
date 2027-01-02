@@ -142,7 +142,7 @@ def bundle_objects(bundle: str | os.PathLike[str]) -> list[SpeckleObject]:
       cap is a placed sweep, keeps both.
     - The geometry of an instance definition (``def-geo-<geometry index>``) gets the material
       the envelope attaches to it: ``to_base`` gives materials only to the geometry of an
-      element, so instances of families would render in a viewer's default grey. The
+      element, so instances of families would render in a viewer's default gray. The
       ``renderMaterialProxies`` target those ids too, in the envelope's order of materials.
 
     Args:

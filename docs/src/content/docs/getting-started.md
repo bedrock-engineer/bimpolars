@@ -96,7 +96,7 @@ ValueError: the frame's bbox column names no CRS: label the frame with
 bimpolars.set_crs(frame, crs)
 ```
 
-This model has its own origin and is in meters. That's an *engineering CRS*:
+This model has its own origin and is in meters. That's an [engineering CRS](reference/glossary.md#engineering-crs):
 
 ```python
 crs = bim.engineering_crs("Hello Wall", unit="metre")
@@ -204,7 +204,7 @@ shape: (5, 3)
 ## Place it on earth
 
 Say the wall stands on Dam Square in Amsterdam. Give the position of its origin in the Dutch map
-grid, its height above NAP in meters, and its rotation in degrees:
+grid, its height above [NAP](reference/glossary.md#rd-new-and-nap) in meters, and its rotation in degrees:
 
 ```python
 crs = bim.georeferenced_bim_crs(
@@ -255,4 +255,4 @@ The BIM CRS is in the file, so whoever reads it knows where the wall is.
 
 - [The BIM DataFrame](bim-dataframe.md): its columns and its CRS
 - [Read an IFC file](guides/ifc.md): the same steps with a real building
-- [Functions](reference/functions.md): everything bimpolars can do
+- [API reference](reference/api.md): everything bimpolars can do

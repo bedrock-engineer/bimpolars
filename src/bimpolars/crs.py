@@ -97,10 +97,10 @@ CRS84H: dict[str, Any] = {
     },
     "id": {"authority": "OGC", "code": "CRS84h"},
 }
-"""OGC:CRS84h as PROJJSON: longitude, latitude (degrees) and ellipsoidal height (metres) on WGS 84.
+"""OGC:CRS84h as PROJJSON: longitude, latitude (degrees) and ellipsoidal height (meters) on WGS 84.
 
 The CRS of the ``geog`` column that ``bimpolars.geobim.with_geog`` adds, and what GeoJSON
-means by its coordinates (RFC 7946: longitude, latitude and an elevation in metres above the
+means by its coordinates (RFC 7946: longitude, latitude and an elevation in meters above the
 WGS 84 ellipsoid). It is written out here, as ``pyproj.CRS("OGC:CRS84h").to_json_dict()`` gives
 it (PROJ 9.8), so that the metadata bimpolars writes does not change with the installed PROJ.
 """
@@ -115,7 +115,7 @@ LINEAR_UNITS: dict[str, float] = {
     "inch": 0.0254,
     "US survey foot": 1200 / 3937,
 }
-"""Conversion factors to the metre of the linear units ``engineering_crs`` knows by name."""
+"""Conversion factors to the meter of the linear units ``engineering_crs`` knows by name."""
 
 
 class LinearUnit(NamedTuple):
@@ -123,7 +123,7 @@ class LinearUnit(NamedTuple):
 
     Attributes:
         name (str): The unit's name, such as ``"millimetre"``.
-        conversion_factor (float): How many metres one unit is.
+        conversion_factor (float): How many meters one unit is.
     """
 
     name: str

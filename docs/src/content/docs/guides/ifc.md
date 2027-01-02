@@ -63,7 +63,7 @@ shape: (13, 2)
 ```
 
 `bimdf` has 2687 rows. Not every row is something you can
-touch: the 1284 openings are the holes in walls and slabs, and the 19 storeys have no shape at all.
+touch: the 1284 [openings](../reference/glossary.md#opening) are the holes in walls and slabs, and the 19 storeys have no shape at all.
 
 ## Count the columns per storey
 
@@ -104,7 +104,7 @@ The levels are in millimeters, because this model is. bimpolars keeps the length
 
 ## Read the properties
 
-`properties` holds the name of an element and its property and quantity sets. `prop` reads one property,
+`properties` holds the name of an element and its [property and quantity sets](../reference/glossary.md#property-set). `prop` reads one property,
 by the name of its set and its own name. Which sets there are depends on the software that wrote the file.
 This one has the type of a beam in `Reference`, and its volume in cubic meters in `NetVolume`:
 
@@ -158,7 +158,7 @@ ValueError: pyproj knows no transformation from the BIM CRS 'MM16169 model coord
 model's CRS with set_crs and georeferenced_bim_crs first
 ```
 
-The *BIM CRS* is the coordinate reference system the model is drawn in. Say where its origin is in
+The [BIM CRS](../reference/glossary.md#bim-crs) is the coordinate reference system the model is drawn in. Say where its origin is in
 the Dutch grid, how high it is above NAP in meters, and how it's rotated in degrees:
 
 ```python

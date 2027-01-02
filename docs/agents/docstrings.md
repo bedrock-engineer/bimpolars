@@ -1,6 +1,8 @@
 # Docstrings
 
-The API is read in marimo's documentation panel, so a docstring is written for that renderer.
+The API is read in marimo's documentation panel, so a docstring is written for that renderer. The API
+page of the docs site is made from the same docstrings ([docs-site.md](docs-site.md)), so explain
+nothing with a private name, which has no place on that page.
 marimo parses a docstring with an `Args:`, `Returns:`, `Raises:` or `Examples:` section with
 its own small Google-style parser into Markdown tables, and renders any other docstring as
 reStructuredText. `tests/test_docstrings.py` checks the shape below on every docstring, the

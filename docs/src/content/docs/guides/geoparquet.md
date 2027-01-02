@@ -7,8 +7,8 @@ description: What bimpolars writes to GeoParquet, and how DuckDB reads it.
 [GeoParquet 1.1](https://geoparquet.org): those columns go to disk as ISO WKB, which every
 GeoParquet reader takes, and the file metadata gets a `geo` entry
 (`bimpolars.geoparquet.geo_metadata`) that lists each of them WKB encoded with its geometry
-types and the CRS its dtype names, as PROJJSON: `footprint` in the BIM CRS, `geog` in OGC:CRS84h. The first
-one present is the primary geometry column (`bimpolars.geoparquet.GEOMETRY_COLUMNS`): `geog`
+types and the CRS its dtype names, as PROJJSON: `footprint` in the [BIM CRS](../reference/glossary.md#bim-crs), `geog` in [OGC:CRS84h](../reference/glossary.md#ogccrs84h). The first
+one present is the [primary geometry column](../reference/glossary.md#primary-geometry-column) (`bimpolars.geoparquet.GEOMETRY_COLUMNS`): `geog`
 when `with_geog` added it, so that a reader that takes the primary column has longitude and
 latitude, else `footprint`. When the frame has its `bbox` column, the entry also names that
 column as the *covering* of the footprints: a pointer that tells a reader that each row's

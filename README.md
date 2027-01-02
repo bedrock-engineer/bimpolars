@@ -30,10 +30,11 @@ directly, and GeoPolars on its geometry columns.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bim-dataframe-dark.svg">
-  <img src="docs/assets/bim-dataframe-light.svg" alt="A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. A solid from CAD software has no class or parent, and a storey no geometry.">
+  <img src="docs/assets/bim-dataframe-light.svg" alt="A BIM DataFrame is a table with one row per building element: an id, a parent_id, a class and properties, and geometry columns that show the same element as an extrusion, a mesh, a footprint and a line or plane. The storey has no geometry, and the last row, a solid from CAD software, has no class or parent.">
 </picture>
 
-Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
+Two things are obligatory: an `id`, and at least one geometry column in the
+[BIM CRS](docs/src/content/docs/reference/glossary.md#bim-crs). That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
 DataFrame when they share a BIM CRS. All other columns are optional:
 
@@ -42,7 +43,7 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
 | `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
 | `properties` | Everything else that is known about the element, its name included |
-| `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
+| `native_geom` | The geometry of the element in the format it was delivered in. For an element from an IFC file that's IFC, and for one from a Speckle bundle it's SGEO, Speckle's binary geometry format |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](docs/src/content/docs/meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
@@ -52,7 +53,10 @@ The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
 Some of this isn't in the code yet. The bimpolars functions check that the geometry has one BIM CRS,
-but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+but not that there's an `id`. `native_geom` doesn't store the delivered format yet: `read_ifc` converts
+each extrusion in the IFC file to a profile, as a polygon in which arcs are short straight segments, and the
+direction and length it's extruded in. Other solids are only in `mesh`, and `read_speckle` leaves `native_geom` empty.
+The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
@@ -212,13 +216,16 @@ Read it on the [docs site](https://bedrock-engineer.github.io/bimpolars/), or he
   buildingSMART's Hello Wall
 - [The BIM DataFrame](docs/src/content/docs/bim-dataframe.md): its columns and its CRS
 - [Meshes and CRSs](docs/src/content/docs/meshes.md): how a mesh is stored, and which CRSs it can go to
-- [Functions](docs/src/content/docs/reference/functions.md): every public function
 - [Read an IFC file](docs/src/content/docs/guides/ifc.md): a real building, from file to map
 - [Georeferencing](docs/src/content/docs/guides/georeferencing.md): placing a model on earth
 - [GeoParquet](docs/src/content/docs/guides/geoparquet.md): what is in the file, and how other tools read it
 - [LightBIM](docs/src/content/docs/guides/lightbim.md): elements as axes and planes
 - [glTF](docs/src/content/docs/guides/gltf.md): meshes for CesiumJS, three.js and Blender
 - [Speckle](docs/src/content/docs/guides/speckle.md): reading Speckle versions and bundles
+- [API reference](https://bedrock-engineer.github.io/bimpolars/reference/api/): every public function,
+  type and constant, only on the docs site
+- [Columns](docs/src/content/docs/reference/columns.md): the type and the fields of every column
+- [Glossary](docs/src/content/docs/reference/glossary.md): the terms, with one meaning each
 
 ## Why isn't it in Rust?
 

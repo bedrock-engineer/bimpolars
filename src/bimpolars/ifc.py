@@ -60,12 +60,14 @@ def read_ifc(
       included, by ``<set>.<name>`` (``BaseQuantities.NetVolume``); see
       ``bimpolars.properties.properties_series``. ``name`` is the Name attribute, and
       ``attributes.PredefinedType`` the entity's predefined type (resolved through its type and
-      ``ObjectType``) when it has one. A storey has its level in model coordinates in
-      ``elevation``; see ``_elevations``.
+      ``ObjectType``) when it has one, which tells a base slab from a floor. A storey has its
+      level in model coordinates in ``elevation``.
     - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the ``IfcExtrudedAreaSolid``
       items of the Body representation (mapped items resolved; a difference or intersection
       reduced to its first operand, flagged ``clipped``; both operands of a union), each with
       its placement in model coordinates, its profile as a 2D polygon, depth and direction.
+      The polygon approximates the IFC profile: an arc becomes straight segments of at most
+      11.25 degrees, and the ``FilletRadius`` of an I-shape profile is ignored.
       Items of other kinds (breps, revolved or tapered sweeps) and profiles this reader cannot
       outline are left out, so the list can describe part of a body; null when there is
       nothing to list. The LightBIM
@@ -73,8 +75,8 @@ def read_ifc(
       midplane of a member from it.
     - ``mesh``: a ``bimpolars.Mesh``, one primitive per surface style. A primitive's material is
       named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;
-      faces without any surface style get a null name and ifcopenshell's grey. Two surface
-      styles with the same name but different colours give two primitives with one name, so
+      faces without any surface style get a null name and ifcopenshell's gray. Two surface
+      styles with the same name but different colors give two primitives with one name, so
       group by ``(name, base_color)`` when one material per style is needed. Positions are
       rounded to 0.01 mm, so that shapes the model repeats are exactly equal.
     - ``bbox``: the bounds of the mesh, a ``polars.geo.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``

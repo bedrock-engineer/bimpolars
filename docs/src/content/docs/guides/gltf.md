@@ -13,11 +13,12 @@ structure = bimdf.filter(pl.col("class").is_in(["IfcColumn", "IfcBeam"]))
 Path("structure.glb").write_bytes(bim.element_meshes_glb(structure))
 ```
 
-- One primitive per material: the triangles of all elements are grouped by the name and
+- One [primitive](../reference/glossary.md#primitive) per material: the triangles of all elements are grouped by the name and
   `base_color` of their material, so a viewer colors the model as its authoring tool did
   (translucent materials get `alphaMode` BLEND). The file is one merged mesh, not a node per
   element. `IfcOpeningElement` rows are left out: their
-  mesh is the void they cut.
+  mesh is the void they cut. A material without a `base_color` becomes white, and textures aren't
+  written.
 - Meters, from the model's unit (`bim.bim_crs(bimdf).axis_info[0]`), as glTF requires. The root node
   carries the BIM CRS as `extras.crs` and, next to it, `extras.unit` (`"metre"`): the CRS
   keeps its own unit, the vertex data under the node does not.

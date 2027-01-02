@@ -41,7 +41,6 @@ from bimpolars.crs import (
 from bimpolars.features import _clamp_xy
 from bimpolars.frame import (
     BBOX_DTYPE,
-    CRS_COLUMN,
     NATIVE_GEOM_DTYPE,
     SWEEP_DTYPE,
     bim_crs,
@@ -60,7 +59,7 @@ from bimpolars.geometry import (
     labelled,
 )
 from bimpolars.lightbim import QA_DTYPE
-from bimpolars.mesh import mesh_arrays, placed_meshes
+from bimpolars.mesh import mesh_arrays, placed_meshes, row_bounds
 
 WKB_COLUMNS: tuple[str, ...] = tuple(
     column for column in BIM_CRS_COLUMNS if column not in (BBOX_COLUMN, MESH_COLUMN)
@@ -277,8 +276,6 @@ def set_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
             f"a mesh cannot be in {parsed.name!r}: its matrices place metres, and no viewer "
             "draws a mesh in degrees"
         )
-    if CRS_COLUMN in frame.columns:
-        frame = frame.drop(CRS_COLUMN)
     frame = with_bim_crs(frame, crs_text(projjson))
     bim_crs_text(frame)
     return frame
@@ -293,28 +290,28 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
     source gives them, the ``elevation`` of a storey included. ``bbox`` is recomputed from the moved
     meshes; a frame without a ``mesh`` column gets the axis-aligned bounds of the moved corners
     of each box instead, which still covers the moved geometry (loosely, under a rotation). The
-    model's length unit becomes the target's: a model in millimetres moved to EPSG:7415 is in
-    metres.
+    model's length unit becomes the target's: a model in millimeters moved to EPSG:7415 is in
+    meters.
 
     A ``mesh`` moves through the matrix of each row, and keeps its positions, so that the
     shapes a model repeats stay equal. When the transformation is affine over the model (see
     ``affine_transformation``), its matrix is composed onto every row's. When it is not (a
     change of map projection, or to a geocentric CRS such as EPSG:4978), every element gets a
     matrix of its own, fitted to the transformation around it, and a warning counts the elements
-    too large for that (``ELEMENT_TOLERANCE``). A mesh never goes to a geographic CRS: no
-    viewer draws a mesh in degrees.
+    for which that matrix is more than 1 mm off (``ELEMENT_TOLERANCE``). A mesh never goes to a
+    geographic CRS: no viewer draws a mesh in degrees.
 
     ``native_geom``, the sweeps a reader placed in the BIM CRS
     (``bimpolars.NATIVE_GEOM_DTYPE``), survives only an affine transformation (to the
     ``compound_crs`` of a ``georeferenced_bim_crs``, for example): the matrix of
     ``affine_transformation`` is composed onto every sweep's ``placement``, scale
     included, so that the profile and the depth stay in the sweep's own coordinates. The
-    column is nulled when the transformation is not affine within ``AFFINE_TOLERANCE``
-    over the model's extent (and at least a kilometre), as it is to a geographic, geocentric
-    or differently projected CRS. ``lightbim_qa.deviation``, a length, follows the change of
-    unit the same way: it is scaled by the matrix's linear scale (the cube root of the
-    determinant of its 3x3 part, exact for the similarity of a georeferenced BIM CRS), and
-    nulled when the transformation is not affine.
+    column is nulled when the transformation is not affine within 1e-6 meters
+    (``AFFINE_TOLERANCE``) over the model's extent (and at least a kilometer), as it is to a
+    geographic, geocentric or differently projected CRS. ``lightbim_qa.deviation``, a length,
+    follows the change of unit the same way: it is scaled by the matrix's linear scale (the cube
+    root of the determinant of its 3x3 part, exact for the similarity of a georeferenced BIM
+    CRS), and nulled when the transformation is not affine.
 
     A model without rows comes back in ``crs``: it has no coordinates to move. A plain
     engineering CRS is not georeferenced, so pyproj knows no transformation from it:
@@ -326,10 +323,9 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
 
     The transformation from or to a derived CRS, such as the compound of
     ``georeferenced_bim_crs``, goes through its base CRS, so that PROJ's geodetic steps
-    see heights in the base CRS's unit (see ``_transformer``). When the best
-    transformation PROJ knows needs grids that are not installed (RDNAPTRANS2018 needs the
-    NSGI grids), a ``UserWarning`` names them and PROJ falls back to a less accurate
-    operation.
+    see heights in the base CRS's unit. When the best transformation PROJ knows needs grids that
+    are not installed (RDNAPTRANS2018 needs the NSGI grids), a ``UserWarning`` names them and
+    PROJ falls back to a less accurate operation.
 
     Args:
         bimdf (pl.DataFrame): The model, in a CRS pyproj can transform from: a georeferenced BIM
@@ -339,7 +335,7 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
             keep one unit per axis: ``"EPSG:28992"`` is refused, ``"EPSG:7415"`` works.
 
     Returns:
-        pl.DataFrame: The model in ``crs``, with the geometry columns moved and labelled ``crs``.
+        pl.DataFrame: The model in ``crs``, with the geometry columns moved and labeled ``crs``.
 
     Raises:
         ValueError: If pyproj knows no transformation from the BIM CRS to ``crs``.
@@ -348,7 +344,7 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         TypeError: If ``native_geom`` is not ``NATIVE_GEOM_DTYPE`` and the transformation is affine.
         TypeError: If ``lightbim_qa`` is not ``bimpolars.lightbim.QA_DTYPE``.
     """
-    bim_crs_text(bimdf)
+    bimdf = with_bim_crs(bimdf, bim_crs_text(bimdf))
     if not len(bimdf):
         parsed, projjson = resolve_crs(crs)
         _check_3d(parsed)
@@ -362,7 +358,8 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         matrix = _affine_matrix(transformer, source, target, frame)
     if "mesh" in frame.columns:
         mesh, bbox = _transform_meshes(frame["mesh"], transformer, source, target, matrix)
-        columns.append(mesh)
+        # back in its own dtype, so that the images of its textures keep their location
+        columns.append(mesh.ext.to(bimdf.schema["mesh"]))
         if "bbox" in frame.columns:
             columns.append(bbox)
     elif "bbox" in frame.columns:
@@ -469,7 +466,7 @@ def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
     """Adds ``geog``: the ``footprint`` of every row in OGC:CRS84h, for GeoJSON and the web.
 
     ``geog`` is the footprint moved to longitude and latitude in degrees and ellipsoidal height
-    in metres on WGS 84, a ``polars.geo.MultiPolygonXYZ`` labelled with ``bimpolars.crs.CRS84H``:
+    in meters on WGS 84, a ``polars.geo.MultiPolygonXYZ`` labeled with ``bimpolars.crs.CRS84H``:
     null exactly when ``footprint`` is, and ``MULTIPOLYGON Z EMPTY`` where the footprint is.
     That is the CRS GeoJSON (RFC 7946) means by its coordinates, so the column exports to
     GeoJSON as it is, and
@@ -480,9 +477,9 @@ def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
     ``with_geog`` after it.
 
     The transformation is the one ``to_crs`` applies for ``"OGC:CRS84h"``, through the base
-    CRS of a georeferenced BIM CRS (see ``_transformer``), and it warns in the same way
+    CRS of a georeferenced BIM CRS, and it warns in the same way
     when PROJ's best transformation needs grids that are not installed: without the NSGI grids
-    a Dutch site moves by a Helmert transformation that is good to about a metre, and its NAP
+    a Dutch site moves by a Helmert transformation that is good to about a meter, and its NAP
     heights pass off as ellipsoidal ones.
 
     Args:
@@ -520,10 +517,10 @@ def affine_transformation(
     """The 4x4 matrix that ``to_crs`` applies to a placement, when there is one.
 
     The transformation from the BIM CRS to ``crs`` is probed on the corners of a cube around
-    the model (its extent, at least a kilometre across) and fitted by least squares. It is
-    affine when no corner strays more than ``AFFINE_TOLERANCE`` metres from the fit; a
+    the model (its extent, at least a kilometer across) and fitted by least squares. It is
+    affine when no corner strays more than 1e-6 meters (``AFFINE_TOLERANCE``) from the fit; a
     geographic or geocentric target never is. The matrix carries the change of unit: from a
-    model in millimetres to EPSG:7415 its linear part has a scale of 0.001, which is why
+    model in millimeters to EPSG:7415 its linear part has a scale of 0.001, which is why
     ``to_crs`` composes it onto a sweep's ``placement`` rather than onto its profile.
 
     Args:
@@ -545,8 +542,8 @@ def linearized_site_to_ecef(crs: CRSLike) -> np.ndarray[Any, np.dtype[np.float64
     """Linearizes the transformation from a georeferenced BIM CRS to ECEF at the site origin.
 
     Viewers of the earth (CesiumJS, 3D Tiles) place a model with one 4x4 matrix into the
-    geocentric frame EPSG:4978. This is that matrix for a model in metres: the origin is where
-    the site origin lands, and each column is where one metre along a site axis points.
+    geocentric frame EPSG:4978. This is that matrix for a model in meters: the origin is where
+    the site origin lands, and each column is where one meter along a site axis points.
 
     Args:
         crs (CRSLike): The georeferenced BIM CRS, as ``georeferenced_bim_crs`` gives it (or
@@ -554,7 +551,7 @@ def linearized_site_to_ecef(crs: CRSLike) -> np.ndarray[Any, np.dtype[np.float64
             be in a linear unit.
 
     Returns:
-        np.ndarray: A 4x4 matrix from site metres to ECEF metres.
+        np.ndarray: A 4x4 matrix from site meters to ECEF meters.
 
     Raises:
         ValueError: If the CRS's axes are not in a linear unit.
@@ -786,9 +783,9 @@ def _fitted_meshes(
 ) -> pl.DataFrame:
     """Moves meshes by one matrix per element, fitted where the element is; see the caller."""
     arrays = mesh_arrays(meshes)
-    starts = arrays.vertex_offsets[:-1]
-    low = np.minimum.reduceat(arrays.vertices, starts)
-    high = np.maximum.reduceat(arrays.vertices, starts)
+    low, high = row_bounds(arrays)
+    empty = np.isnan(low)
+    low[empty] = high[empty] = old[:, :3, 3][empty]  # a mesh without vertices: its origin
     centre = (low + high) / 2
     least = 1.0 / source.axis_info[0].unit_conversion_factor  # a metre, in the source unit
     half = np.maximum((high - low) / 2, least)

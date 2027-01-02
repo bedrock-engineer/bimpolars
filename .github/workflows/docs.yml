@@ -3,7 +3,7 @@ name: Docs
 # Builds the docs site, which fails on a broken internal link. pages.yml publishes it.
 on:
   pull_request:
-    paths: ["docs/**", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "src/**", "scripts/api_page.py", ".github/workflows/docs.yml"]
 
 permissions:
   contents: read
@@ -24,5 +24,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: docs/pnpm-lock.yaml
+      # the build makes the API page from the docstrings
+      - uses: astral-sh/setup-uv@v6
       - run: pnpm install --frozen-lockfile
       - run: pnpm build

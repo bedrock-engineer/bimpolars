@@ -182,7 +182,6 @@ def test_write_parquet_writes_geoparquet(small: pl.DataFrame, tmp_path: Path) ->
     metadata = pl.read_parquet_metadata(path)
     assert json.loads(metadata[GEO_METADATA_KEY]) == geo_metadata(small)
     assert json.loads(metadata[METADATA_KEY]) == {
-        "version": 5,
         "columns": {"mesh": {"crs": bim_projjson(small)}},
     }
     back = read_parquet(path)

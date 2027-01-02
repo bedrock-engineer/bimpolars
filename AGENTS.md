@@ -6,9 +6,10 @@ names the BIM CRS as PROJJSON text, also when that is a plain engineering CRS. I
 as a `pyproj.CRS` (`bim.bim_crs(bimdf)`) and as PROJJSON (`bimpolars.frame.bim_projjson`).
 Readers (`read_ifc`, `read_speckle`) build it; `with_footprint`, `with_lightbim`, `bimpolars.geobim`,
 `bimpolars.gltf` and GeoParquet take it further, and every function takes and returns the plain
-frame. The README explains the concept; `docs/` is the docs site.
-[functions.md](docs/src/content/docs/reference/functions.md) lists the public functions: keep
-that list current when you add one.
+frame. The README explains the concept; `docs/` is the docs site. Its API page is made from the
+docstrings: put a new public name in `GROUPS` in `scripts/api_page.py`, or the site doesn't build.
+[columns.md](docs/src/content/docs/reference/columns.md) lists every column and its fields: change
+it together with a dtype.
 
 ## Checks
 
