@@ -36,19 +36,20 @@ bimdf.select(
   `load_bearing` read `properties`: without that column a base slab is a floor.
 - `lightbim_qa`: `{rule, source, deviation}`. `rule` says what decided the member (`kind`,
   `class` or `shape`), `source` what placed the axis or plane (`extrusion` from `native_geom`,
-  `extrusion, cuts ignored` when the IFC clipped the sweep, or `mesh` from the box around it),
+  `extrusion, cuts ignored` when the IFC clipped the extrusion, or `mesh` from the box around it),
   and `deviation` how far, in CRS units, the farthest vertex of the mesh lies from the axis
   (half the section's diagonal) or the plane (half the thickness), or above the bearing level
   (the height of a footing), or from the center of gravity's height (a mass; the center of
   the box around the mesh when the mesh is not closed).
 
-The axis or the plane comes from the element's largest sweep where `native_geom` has one,
-else from the box; the extent always comes from the mesh, so a clipped beam ends where its
+The axis or the plane comes from the element's largest extrusion where the IFC in `native_geom` has one,
+else from the box. Reading it takes ifcopenshell (`bimpolars[ifc]`), also for a DataFrame from a
+Parquet file; the extent always comes from the mesh, so a clipped beam ends where its
 mesh ends. On the Sixty5 structural model every beam, column and pile is a curve on its axis,
 every floor and wall a surface on its midplane, and every footing and base slab a support at
-its bottom; the reduction takes 1.3 s on top of the 4 s of the footprints.
+its bottom; the reduction takes 2 s on top of the 4 s of the footprints.
 
 **Known limitations.** One straight axis or one flat plane per element: walls with a bent
 midline (L, T, curved) and folded slabs or curved beams are reduced wrongly
-([bimpolars#3](https://github.com/bedrock-engineer/bimpolars/issues/3)). Only extruded sweeps
+([bimpolars#3](https://github.com/bedrock-engineer/bimpolars/issues/3)). Only extrusions
 are read from the IFC; other bodies place their axis from the box around the mesh.

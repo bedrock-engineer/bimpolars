@@ -29,7 +29,7 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
 | `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
 | `properties` | Everything else that is known about the element, its name included |
-| `native_geom` | The exact shape, as the source describes it: a profile and the direction it's extruded in |
+| `native_geom` | The geometry of the element in the format it was delivered in. For an element from an IFC file that's IFC, and for one from a Speckle bundle it's SGEO, Speckle's binary geometry format |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
@@ -69,7 +69,8 @@ length unit. Once the model is placed, it's a georeferenced BIM CRS. An element 
 
 ## What isn't in the code yet
 
-The bimpolars functions check that the geometry has one BIM CRS, but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+The bimpolars functions check that the geometry has one BIM CRS, but not that there's an `id`. `read_ifc` fills `native_geom`, but `read_speckle` still leaves it empty.
+The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS
 ([issue 56](https://github.com/bedrock-engineer/bimpolars/issues/56)).
 

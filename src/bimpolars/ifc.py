@@ -308,9 +308,7 @@ def _renumbered(entity: ifcopenshell.entity_instance, numbers: dict[int, int]) -
     return (
         _STEP_TOKEN.sub(
             lambda token: token[0] if token[1] is None else f"#{numbers[int(token[1])]}",
-            entity.to_string(
-                True
-            ),  # as in a file; str(entity) leaves quotes and accents as they are
+            str(entity.to_string(True)),  # escaped as in a file, which str(entity) is not
         )
         + ";"
     )

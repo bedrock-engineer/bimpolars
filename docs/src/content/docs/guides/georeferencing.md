@@ -43,9 +43,8 @@ bim.write_parquet(site, "sixty5_geog.parquet")  # GeoParquet with geog as the pr
   the old `bbox` when the frame has no `mesh` column) and the footprints are kept inside it.
   The target must have three axes, `"EPSG:7415"` and not `"EPSG:28992"`, and a mesh can't go to
   longitude and latitude: use `with_geog` for the footprints.
-  `native_geom` keeps its sweeps only under an affine transformation (to the `compound_crs`
-  of a georeferenced BIM CRS, for instance): the matrix is composed onto each sweep's
-  `placement`, scale included, and the profile and depth stay in the sweep's own unit. A geocentric or
+  `native_geom` survives only an affine transformation (to the `compound_crs` of a georeferenced
+  BIM CRS, for instance): that changes the `matrix` of each shape, and never its `data`. A geocentric or
   differently projected target nulls it. `lightbim_qa.deviation`, a length, is scaled by the
   same matrix into the target's unit (1500 mm becomes 1.5 m in EPSG:7415), and nulled when the
   transformation is not affine. A derived CRS is passed through its base CRS, because PROJ

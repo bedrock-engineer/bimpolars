@@ -27,13 +27,13 @@ tessellated by ifcopenshell in the model's own coordinates and length unit. The 
 - `parent_id`: the `id` of the row this one is directly part of: the storey for most elements,
   the stair for a flight, the wall for an opening and the window in it, the building for a storey,
   the element for its ports. Null for the site and for elements that are in nothing.
-- `native_geom` (`NATIVE_GEOM_DTYPE`): the extruded solids (`IfcExtrudedAreaSolid`) of the
-  body, mapped items resolved and both operands of a union kept, as a list of sweeps:
-  `placement` (a row-major 4x4 matrix from the sweep's coordinates to the BIM CRS),
-  `profile` (a 2D WKB polygon with its voids), `profile_type`, `profile_name`, `depth`,
-  `direction` and `clipped` (the IFC cut the solid afterwards, by a difference or an
-  intersection). Breps and other solids are left out, so a list can describe part of a body;
-  null when there is no sweep. LightBIM takes a member's axis or midplane from it.
+- `native_geom` (`NATIVE_GEOM_DTYPE`): the geometry of the element as the IFC file describes it, as a
+  list with one shape per IfcShapeRepresentation. Each shape has a `role` (`body`, `axis` or
+  `footprint`: the RepresentationIdentifier in lower case), a `media_type` (`application/p21`), a
+  `format` (`buildingsmart/ifc2x3`), the `data` (a small IFC file with that one shape, its units and
+  its project, in which `#1` is the shape) and a `matrix` from the coordinates of the shape to the
+  BIM CRS, column by column as in `mesh`. Colors are only in `mesh`. Null when the element has no
+  shape. LightBIM takes a member's axis or midplane from it.
 - `mesh`: a `bimpolars.Mesh`, which is a glTF mesh with a CRS: `matrix` puts the element in its
   place, and `primitives` holds, for every material, the `positions` in the element's own
   coordinates, rounded to 0.01 mm, `normals` (null for now), the `indices` of the triangles and
