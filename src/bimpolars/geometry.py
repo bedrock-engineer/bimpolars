@@ -60,8 +60,8 @@ MATERIAL_DTYPE = pl.Struct(
 
 ``name`` is the source's name for the style (null for faces without one) and ``base_color``
 the glTF ``pbrMetallicRoughness.baseColorFactor``: linear RGBA, each 0..1. Sources give
-colours in sRGB (an IFC surface style, a Speckle ``RenderMaterial``); the readers convert
-them, so a viewer that follows glTF draws the colour the authoring tool showed. ``metallic``,
+colors in sRGB (an IFC surface style, a Speckle ``RenderMaterial``); the readers convert
+them, so a viewer that follows glTF draws the color the authoring tool showed. ``metallic``,
 ``roughness`` and ``double_sided`` are glTF's ``metallicFactor``, ``roughnessFactor`` and
 ``doubleSided``; null where the source does not say, which a glb export fills with its own
 defaults.
@@ -77,7 +77,7 @@ PRIMITIVE_DTYPE = pl.Struct(
 )
 """One glTF primitive of a mesh: triangles of one material.
 
-``positions`` is glTF's ``POSITION``: float32 x, y, z in the mesh's own coordinates, metres
+``positions`` is glTF's ``POSITION``: float32 x, y, z in the mesh's own coordinates, meters
 with y up, as glTF has them. ``normals`` is ``NORMAL``, one per position, null when the source
 gives none. ``indices`` holds three indices into ``positions`` per triangle (glTF mode
 triangles).
@@ -87,15 +87,15 @@ MESH_DTYPE = pl.Struct({"matrix": pl.Array(pl.Float64, 16), "primitives": pl.Lis
 """The storage of the ``mesh`` column: a glTF mesh and the node that places it.
 
 ``matrix`` is a glTF ``node.matrix``: 16 numbers, column-major, from the mesh's own
-coordinates (metres, y up) into the column's CRS, in its unit and with z up. It is Float64, so
+coordinates (meters, y up) into the column's CRS, in its unit and with z up. It is Float64, so
 the large translation of a georeferenced model stays exact while the positions stay small and
-float32: the relative-to-centre step of glTF and 3D Tiles. Apply it as ``M @ (x, y, z, 1)``
+float32: the relative-to-center step of glTF and 3D Tiles. Apply it as ``M @ (x, y, z, 1)``
 with ``M = np.asarray(matrix).reshape(4, 4).T``, or use ``bimpolars.mesh.mesh_arrays``, which
 gives every vertex in the CRS. A row is one flat node: its matrix goes straight into the CRS,
 so a filtered or joined frame keeps every element in place.
 
 These are the fields that every geomesh has. A ``mesh`` column can have more of them, for the look
-of a mesh: normals, texture coordinates and textures, vertex colours (the optional fields of the
+of a mesh: normals, texture coordinates and textures, vertex colors (the optional fields of the
 geomesh spec, or fields of a later version). bimpolars finds the fields by name and keeps the
 others as they are.
 """

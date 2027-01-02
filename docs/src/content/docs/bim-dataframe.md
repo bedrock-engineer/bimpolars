@@ -3,8 +3,8 @@ title: The BIM DataFrame
 description: Building elements, one per row, with an id and geometry in one BIM CRS.
 ---
 
-A BIM DataFrame holds building elements, one per row, with an id and geometry in one known
-coordinate reference system: the BIM CRS. It's a plain Polars DataFrame, so Polars works on it
+A BIM DataFrame holds building [elements](reference/glossary.md#element), one per row, with an id and geometry in one known
+[coordinate reference system](reference/glossary.md#coordinate-reference-system-crs): the BIM CRS. It's a plain Polars DataFrame, so Polars works on it
 directly, and GeoPolars on its geometry columns.
 
 <div class="frame-diagram dark:sl-hidden">
@@ -20,7 +20,8 @@ directly, and GeoPolars on its geometry columns.
 
 ## Columns
 
-Two things are obligatory: an `id`, and at least one geometry column in the BIM CRS. That CRS
+Two things are obligatory: an `id`, and at least one geometry column in the
+[BIM CRS](reference/glossary.md#bim-crs). That CRS
 decides what belongs together, not the model, so the buildings of a whole site fit in one
 DataFrame when they share a BIM CRS. All other columns are optional:
 
@@ -35,9 +36,11 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `lightbim` | The element as a line or a plane, for structural analysis |
 | `bbox` | The box around the element, along the axes of the BIM CRS, to search quickly |
 
+[Columns](reference/columns.md) has the type and the fields of each column, and says which function fills it.
+
 ## Properties
 
-Objects in one model have very different properties, so `properties` is one column that holds for each
+Objects in one [model](reference/glossary.md#model) have very different properties, so `properties` is one column that holds for each
 row only the properties it has: a Polars `Map` from the property's name to its value. The name starts with
 that of its set, as in `Pset_WallCommon.LoadBearing`. `prop` reads one property of every row, as a
 `"number"`, a `"boolean"` or `"text"`:
@@ -64,8 +67,8 @@ storey to its building. The parents are rows of the same DataFrame, so a join on
 
 ## The BIM CRS
 
-The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS, in the model's own
-length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
+The BIM CRS of a model that isn't placed on earth yet is a plain [engineering CRS](reference/glossary.md#engineering-crs), in the model's own
+length unit. Once the model is placed, it's a [georeferenced BIM CRS](reference/glossary.md#georeferenced-bim-crs). An element without geometry, such as a storey, is a row with empty geometry columns.
 
 ## What isn't in the code yet
 
@@ -79,7 +82,7 @@ coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't s
 ## How the BIM CRS travels with the columns
 
 Each geometry column in the BIM CRS (`mesh`, `bbox`, `footprint`, `lightbim`) has that CRS in its
-dtype. So it stays with them through filters, joins and
+[dtype](reference/glossary.md#dtype). So it stays with them through filters, joins and
 other Polars operations, and a frame without rows still has it:
 
 ```python
@@ -103,10 +106,10 @@ ValueError: the frame's bbox column names no CRS: label the frame with
 bimpolars.set_crs(frame, crs)
 ```
 
-A CRS goes in in any form pyproj reads: PROJJSON, a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
+A CRS goes in in any form pyproj reads: [PROJJSON](reference/glossary.md#projjson), a `pyproj.CRS`, `"EPSG:7415"`, an EPSG code
 or WKT (`bimpolars.CRSLike`). `native_geom` doesn't name a CRS itself, and is in
 the BIM CRS too. The numbers in `properties` stay as the source gave them, in its units, also after
-`to_crs`. `geog` is always OGC:CRS84h.
+`to_crs`. `geog` is always [OGC:CRS84h](reference/glossary.md#ogccrs84h).
 
 `bim.concat` stacks models in one BIM CRS, and refuses models in different ones: move them into one
 with `bim.to_crs`, or stack only their `geog`.
