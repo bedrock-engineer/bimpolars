@@ -23,26 +23,26 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import geopolars as geo
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import shapely
 
 from bimpolars.crs import CRS84H, crs_text
 
 BBOX_COLUMN = "bbox"
-"""The bounding box of each element's mesh, a ``geopolars.BoxXYZ``."""
+"""The bounding box of each element's mesh, a ``polars.geo.BoxXYZ``."""
 
 FOOTPRINT_COLUMN = "footprint"
-"""The plan outline of each element, a ``geopolars.MultiPolygonXYZ``, from
+"""The plan outline of each element, a ``polars.geo.MultiPolygonXYZ``, from
 ``bimpolars.with_footprint``."""
 
 LIGHTBIM_COLUMN = "lightbim"
-"""The structural-analysis reduction of each element, a ``geopolars.Wkb``: lines and polygons in
+"""The structural-analysis reduction of each element, a ``polars.geo.Wkb``: lines and polygons in
 one column, which no native geopolars type holds."""
 
 GEOG_COLUMN = "geog"
-"""The footprints in OGC:CRS84h, a ``geopolars.MultiPolygonXYZ`` (``bimpolars.with_geog``)."""
+"""The footprints in OGC:CRS84h, a ``polars.geo.MultiPolygonXYZ`` (``bimpolars.with_geog``)."""
 
 MESH_COLUMN = "mesh"
 """The triangle mesh of each element, a ``Mesh``."""
@@ -175,7 +175,7 @@ def geometry_dtype(column: str, crs: str | None) -> pl.DataType:
         crs (str | None): The CRS text (``bimpolars.crs.crs_text``), or None for no CRS.
 
     Returns:
-        pl.DataType: The dtype, such as ``geopolars.MultiPolygonXYZ(crs=crs)``.
+        pl.DataType: The dtype, such as ``polars.geo.MultiPolygonXYZ(crs=crs)``.
     """
     dtype: pl.DataType = GEOMETRY_TYPES[column](crs=crs)
     return dtype

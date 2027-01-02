@@ -15,7 +15,7 @@ the `geog` column ([geobim.md](geobim.md)).
   `{"crs": ...}`), one CRS per column, compared as text (#51). bimpolars writes it as compact
   PROJJSON (`crs.crs_text`), so one CRS always gets one text and models in it stack.
   `src/bimpolars/geometry.py` holds the columns and their types (`GEOMETRY_TYPES`):
-  `bbox` is a `geopolars.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
+  `bbox` is a `polars.geo.BoxXYZ`, `footprint` a `MultiPolygonXYZ`, `lightbim` a `Wkb` (lines
   and polygons in one column, which no native type holds) and `geog` a `MultiPolygonXYZ`.
 - `bbox`, `footprint` and `lightbim` (`BIM_CRS_COLUMNS`) carry the BIM CRS, an engineering
   CRS fresh from a reader, and so does `mesh`, a `geometry.Mesh`: bimpolars' own Arrow

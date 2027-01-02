@@ -8,8 +8,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import IO, Any, Literal
 
-import geopolars as geo
 import polars as pl
+import polars.geo as geo
 import pyproj
 
 from bimpolars.crs import CRSLike, crs_text, resolve_crs
@@ -47,7 +47,7 @@ BBOX_DTYPE = pl.Struct(
 )
 """The storage of the ``bbox`` column: the axis-aligned bounds of a mesh, in model coordinates.
 
-The column is a ``geopolars.BoxXYZ`` over this Struct, labeled with the BIM CRS. polars'
+The column is a ``polars.geo.BoxXYZ`` over this Struct, labeled with the BIM CRS. polars'
 ``struct`` methods refuse the extension type, so read the bounds through its storage:
 ``pl.col("bbox").ext.storage().struct.field("xmin")``.
 """
@@ -102,7 +102,7 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
     """The BIM CRS of a DataFrame.
 
     A BIM DataFrame is a polars DataFrame of building elements, one per row, whose geometry
-    columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``geopolars.BoxXYZ``),
+    columns carry one CRS, the BIM CRS, in their dtypes: ``bbox`` (a ``polars.geo.BoxXYZ``),
     ``mesh`` (a ``bimpolars.Mesh``), and ``footprint`` and ``lightbim`` once
     ``bimpolars.with_footprint`` and ``bimpolars.with_lightbim`` added them. The columns the
     readers fill are listed in ``MODEL_COLUMNS``. ``geog`` is always OGC:CRS84h, and
@@ -136,8 +136,8 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
     ``bimpolars.Mesh`` type in the file, as an Arrow extension type. The geometry columns are
     written by
     ``bimpolars.geoparquet.write_geoparquet``: ``footprint``, ``lightbim`` and ``geog`` as ISO
-    WKB (``geopolars.Wkb`` with their CRS), which every GeoParquet reader takes, ``bbox`` as
-    its ``geopolars.BoxXYZ``. ``read_parquet`` reads them back as the geopolars types they
+    WKB (``polars.geo.Wkb`` with their CRS), which every GeoParquet reader takes, ``bbox`` as
+    its ``polars.geo.BoxXYZ``. ``read_parquet`` reads them back as the geopolars types they
     had, and every other column with its dtype.
 
     A frame with a geometry column of ``bimpolars.geoparquet.GEOMETRY_COLUMNS`` is written as

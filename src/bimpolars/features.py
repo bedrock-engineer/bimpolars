@@ -2,7 +2,7 @@
 
 A DataFrame fresh from a reader has its geometry as meshes, which GIS software doesn't read. It
 reads points, lines and polygons (the OGC simple features), such as the footprint: the outline of
-the mesh in plan. The footprint is a ``geopolars.MultiPolygonXYZ`` labelled with the BIM CRS,
+the mesh in plan. The footprint is a ``polars.geo.MultiPolygonXYZ`` labelled with the BIM CRS,
 which geopolars works on directly and the frame writes as GeoParquet (see
 ``bimpolars.geoparquet``).
 """
@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import geopolars as geo
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import shapely
 import shapely.errors
 
@@ -33,7 +33,7 @@ a sliver (a face that is vertical up to rounding) and is left out of the outline
 def with_footprint(bimdf: pl.DataFrame) -> pl.DataFrame:
     """Adds ``footprint``: the outline of every mesh in plan.
 
-    The ``footprint`` column is a ``geopolars.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labeled
+    The ``footprint`` column is a ``polars.geo.MultiPolygonXYZ`` (``FOOTPRINT_DTYPE``) labeled
     with the BIM CRS. It is the union of the mesh's triangles projected to the XY plane, so holes
     and separate parts survive, lying flat at the lowest z of the mesh. A mesh whose triangles are
     all vertical has no plan area and gets ``MULTIPOLYGON Z EMPTY``; a row without a mesh gets

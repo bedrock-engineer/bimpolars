@@ -7,13 +7,13 @@ GeoParquet, and writes it (`write_geoparquet`).
 
 ## Footprints
 
-- `footprint` is a `geopolars.MultiPolygonXYZ` in the BIM CRS: one type per column, so a
+- `footprint` is a `polars.geo.MultiPolygonXYZ` in the BIM CRS: one type per column, so a
   single outline is a multipolygon of one part (`lightbim` unwraps it again for a support or
   a mass). A row's `footprint` is null exactly when its `mesh` is null; a mesh without plan
   area gets `MULTIPOLYGON Z EMPTY`. The footprint's bounds stay inside the row's `bbox`.
 - GEOS writes an empty geometry without z, which a `MultiPolygonXYZ` refuses, and reads an
   empty polygon into a multipolygon as one empty part; `geometry.labelled` swaps every empty
-  polygon or multipolygon WKB for `MULTIPOLYGON Z EMPTY` before `geopolars.from_wkb`.
+  polygon or multipolygon WKB for `MULTIPOLYGON Z EMPTY` before `polars.geo.from_wkb`.
   shapely reads that back as `MULTIPOLYGON EMPTY` without z: check the WKT of geopolars.
 - `with_footprint` outlines every mesh, openings included. A footprint lies flat at the lowest
   z of its own mesh (`bbox.zmin`), so it depends on no other row and moves with the CRS. Up to

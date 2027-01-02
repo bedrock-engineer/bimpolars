@@ -79,7 +79,7 @@ def read_ifc(
       styles with the same name but different colors give two primitives with one name, so
       group by ``(name, base_color)`` when one material per style is needed. Positions are
       rounded to 0.01 mm, so that shapes the model repeats are exactly equal.
-    - ``bbox``: the bounds of the mesh, a ``geopolars.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
+    - ``bbox``: the bounds of the mesh, a ``polars.geo.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``
       whose dtype names the engineering CRS.
 
     The CRS is a plain engineering CRS in the model's length unit: the IFC's coordinates as they

@@ -28,9 +28,9 @@ import json
 from pathlib import Path
 from typing import IO, Any
 
-import geopolars as geo
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import shapely
 
 from bimpolars.crs import resolve_crs
@@ -74,7 +74,7 @@ def geo_metadata(frame: pl.DataFrame) -> dict[str, Any] | None:
     Every column of ``GEOMETRY_COLUMNS`` the frame has is listed with ``encoding`` WKB (the
     encoding ``write_geoparquet`` writes), the geometry types found in its values and the CRS
     its dtype names, as PROJJSON. When the frame has a ``BBOX_COLUMN`` (a
-    ``geopolars.BoxXYZ``), each column in that column's CRS also gets it as its ``covering``
+    ``polars.geo.BoxXYZ``), each column in that column's CRS also gets it as its ``covering``
     (the x and y fields: a GeoParquet covering has no z slot) and a ``bbox`` of the whole
     file, x and y only as well. A column that ``bbox`` does not cover
     (in another CRS, or in a frame without ``bbox``) gets the x and y bounds of its own
@@ -82,7 +82,7 @@ def geo_metadata(frame: pl.DataFrame) -> dict[str, Any] | None:
 
     Args:
         frame (pl.DataFrame): The frame about to be written, its geometry columns geopolars
-            columns (``geopolars.Wkb`` or a native type).
+            columns (``polars.geo.Wkb`` or a native type).
 
     Returns:
         dict[str, Any] | None: The metadata as a JSON-ready dict, or None when the frame has no

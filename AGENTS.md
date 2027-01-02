@@ -43,14 +43,16 @@ Release section.
   v3 objects as plain JSON. Two tests import the core in a subprocess with `sys.modules[...] = None` to keep it
   that way: `tests/test_ifc_synthetic.py::test_the_core_imports_without_ifcopenshell` and
   `tests/test_speckle.py::test_the_core_imports_without_specklepy`.
-- geopolars, pyproj and shapely are core dependencies (#31, #51). A CRS goes in in any form
+- `polars[geo]`, pyproj and shapely are core dependencies (#31, #51). The `geo` extra installs
+  geopolars, which polars re-exports as `polars.geo`: import it as `import polars.geo as geo`,
+  never `import geopolars`. A CRS goes in in any form
   pyproj reads (`crs.CRSLike`, read with `crs.resolve_crs`; a `unit=` also takes a
   DataFrame, through `crs.as_linear_unit`) and is stored as compact PROJJSON text
   (`crs.crs_text`) in the dtypes of the geometry columns, one CRS per frame
   ([frame.md](docs/agents/frame.md)), which the GeoParquet and glTF metadata carry: code that
   writes or compares the stored CRS uses `frame.bim_projjson`, code that asks PROJ uses
   `bim_crs`.
-  Coordinates move with pyproj, not with `geopolars.to_crs`, whose bundled PROJ reads no
+  Coordinates move with pyproj, not with `polars.geo.to_crs`, whose bundled PROJ reads no
   grids ([geobim.md](docs/agents/geobim.md)). CRSs handed back to the user
   (`bim_crs`, `georeferenced_bim_crs`) are `pyproj.CRS`; the PROJJSON builders
   `engineering_crs` and `CRS84H` stay PROJJSON. The geobim functions and `bimpolars.data` are

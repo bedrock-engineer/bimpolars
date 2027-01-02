@@ -4,10 +4,9 @@
 #     "bimpolars",
 #     "duckdb>=2.0",
 #     "folium==0.20.0",
-#     "geopolars",
 #     "kijkdoos>=0.1",
 #     "marimo",
-#     "polars",
+#     "polars[geo]",
 #     "pyarrow",
 #     "pyproj==3.8.0",
 #     "shapely==2.2.0",
@@ -30,10 +29,10 @@ def _():
 
     import duckdb
     import folium
-    import geopolars as geo
     import kijkdoos
     import marimo as mo
     import polars as pl
+    import polars.geo as geo
     import pyproj
     import shapely
     import shapely.affinity

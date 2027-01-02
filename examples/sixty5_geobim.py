@@ -9,7 +9,7 @@
 #     "mapbox-earcut==2.1.0",
 #     "marimo",
 #     "numpy",
-#     "polars",
+#     "polars[geo]",
 #     "pyarrow==26.0.0",
 #     "pyproj>=3.7",
 #     "shapely==2.2.0",

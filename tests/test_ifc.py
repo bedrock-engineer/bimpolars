@@ -1,9 +1,9 @@
 """read_ifc on the Sixty5 models; the numbers come from ifcopenshell 0.9.0.post1."""
 
-import geopolars as geo
 import ifcopenshell
 import numpy as np
 import polars as pl
+import polars.geo as geo
 import pytest
 import shapely
 
