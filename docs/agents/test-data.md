@@ -29,10 +29,10 @@ Keys and the known numbers for assertions (ifcopenshell 0.9.0.post1):
   `element_meshes_glb` writes 12 primitives with 531,390 flat-shaded vertices (12.8 MB,
   0.1 s; 90,026 vertices and 3.2 MB with `normals=False`). The 2647 meshes hold 1211
   distinct primitives (read in ~10 s).
-  `native_geom`: 2651 sweeps on 2630 rows (beams 350 of 354, columns 379 of 387 through mapped
-  items, walls 296 of 296 + 0 of the 3 brep IfcWalls, slabs 69 of 70, footings 105 of 106 with
-  106 sweeps, piles 146, openings 1284, the origin proxy 21); 31 clipped (11 beams, 20 walls).
-  `attributes.PredefinedType`: slabs 21 BASESLAB + 49 FLOOR. LightBIM (1.3 s after the 4 s of
+  `native_geom` (#82): 2647 `body` shapes (1853 distinct), 653 `axis` (all 354 beams and 299 walls;
+  50 distinct) and 19 `footprint`, together 12.8 MB in memory; the Parquet file is 0.83 MB with the
+  column and 0.37 MB without. with_lightbim reads 1219 extrusions from it (31 with a cut).
+  `attributes.PredefinedType`: slabs 21 BASESLAB + 49 FLOOR. LightBIM (2 s after the 4 s of
   the footprints): 1363 members (the openings, spatial rows and grids are null): 354 beams,
   387 columns and 146 piles as curves, 49 floors and 299 walls as surfaces (15 walls a
   MultiPolygon: cut through by an opening), 106 footings and 21 base slabs (rafts) as

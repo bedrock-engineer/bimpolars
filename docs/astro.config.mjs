@@ -1,31 +1,23 @@
 // @ts-check
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
-import { visit } from "unist-util-visit";
+import { remarkLinks } from "./src/plugins/links.mjs";
 
 const BASE = "/bimpolars";
 const pages = fileURLToPath(new URL("./src/content/docs/", import.meta.url));
 
-// Pages link to each other as files ([Functions](reference/functions.md)), which works on GitHub
-// and in an editor. This turns those links into the site's URLs.
-const remarkFileLinks = () => (tree, file) =>
-  visit(tree, "link", (node) => {
-    const [target, anchor] = node.url.split("#");
-    if (/^[a-z]+:/.test(target) || !target.endsWith(".md")) return;
-    const page = path.relative(pages, path.resolve(path.dirname(file.path), target));
-    const slug = page.replaceAll(path.sep, "/").replace(/(^|\/)index\.md$|\.md$/, "$1");
-    node.url = `${BASE}/${slug}${slug && !slug.endsWith("/") ? "/" : ""}${anchor ? `#${anchor}` : ""}`;
-  });
+// Defines <popup-link>, the card with a glossary term's definition.
+const popupLink = readFileSync(new URL("./src/components/popup-link.js", import.meta.url), "utf8");
 
 export default defineConfig({
   // GitHub Pages, deployed by .github/workflows/pages.yml
   site: "https://bedrock-engineer.github.io",
   base: BASE,
-  markdown: { processor: unified({ remarkPlugins: [remarkFileLinks] }) },
+  markdown: { processor: unified({ remarkPlugins: [[remarkLinks, { base: BASE, pages, glossary: `${pages}reference/glossary.md` }]] }) },
   integrations: [
     starlight({
       title: "bimpolars",
@@ -36,6 +28,7 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: "/favicon.svg",
+      head: [{ tag: "script", content: popupLink }],
       customCss: [
         "@fontsource/figtree/400.css",
         "@fontsource/figtree/600.css",
@@ -62,7 +55,10 @@ export default defineConfig({
             "guides/speckle",
           ],
         },
-        { label: "Reference", items: ["reference/functions"] },
+        {
+          label: "Reference",
+          items: [{ label: "API", slug: "reference/api" }, "reference/columns", "reference/glossary"],
+        },
       ],
     }),
   ],

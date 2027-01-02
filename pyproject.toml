@@ -48,6 +48,8 @@ dev = [
     "trimesh>=4.0",
     "types-shapely>=2.0",
 ]
+# reads the docstrings for the API page of the docs site (scripts/api_page.py)
+docs = ["griffelib>=2.5"]
 
 [build-system]
 requires = ["hatchling", "hatch-fancy-pypi-readme"]

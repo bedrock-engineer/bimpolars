@@ -3,7 +3,7 @@ title: LightBIM
 description: Building elements as lines and planes, for structural analysis.
 ---
 
-`with_lightbim` reduces every element the way a structural analysis model does:
+`with_lightbim` reduces every [element](../reference/glossary.md#element) the way a structural analysis model does:
 
 ```python
 bimdf = bim.with_lightbim(bim.read_ifc("sixty5.ifc"))
@@ -15,7 +15,7 @@ bimdf.select(
 ```
 
 - `lightbim`: a `geopolars.Wkb` column (ISO WKB with Z) in the BIM CRS, since it holds lines
-  and polygons, which no one native geopolars type does. The `member` of `lightbim_kind` sets it: a
+  and polygons, which no one native geopolars type does. The [`member`](../reference/glossary.md#member) of `lightbim_kind` sets it: a
   `curve` (beam, column, brace, pile) is a `LINESTRING Z` along its axis, a `surface` (slab,
   wall, plate, roof) a `POLYGON Z` on its midplane with the holes and parts of its mesh (a wall
   with windows), a `support` (footing, raft) the footprint at its bearing level (the bottom of

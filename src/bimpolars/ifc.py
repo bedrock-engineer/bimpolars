@@ -62,8 +62,8 @@ def read_ifc(
       included, by ``<set>.<name>`` (``BaseQuantities.NetVolume``); see
       ``bimpolars.properties.properties_series``. ``name`` is the Name attribute, and
       ``attributes.PredefinedType`` the entity's predefined type (resolved through its type and
-      ``ObjectType``) when it has one. A storey has its level in model coordinates in
-      ``elevation``; see ``_elevations``.
+      ``ObjectType``) when it has one, which tells a base slab from a floor. A storey has its
+      level in model coordinates in ``elevation``.
     - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the geometry of the element as the IFC
       describes it: one shape per representation. ``role`` is the RepresentationIdentifier in
       lower case (``body``, ``axis``, ``footprint``), ``data`` a small IFC file whose entity
@@ -73,8 +73,8 @@ def read_ifc(
       (``bimpolars.with_lightbim``) takes the axis or midplane of an extruded member from it.
     - ``mesh``: a ``bimpolars.Mesh``, one primitive per surface style. A primitive's material is
       named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;
-      faces without any surface style get a null name and ifcopenshell's grey. Two surface
-      styles with the same name but different colours give two primitives with one name, so
+      faces without any surface style get a null name and ifcopenshell's gray. Two surface
+      styles with the same name but different colors give two primitives with one name, so
       group by ``(name, base_color)`` when one material per style is needed. Positions are
       rounded to 0.01 mm, so that shapes the model repeats are exactly equal.
     - ``bbox``: the bounds of the mesh, a ``geopolars.BoxXYZ`` over ``bimpolars.BBOX_DTYPE``

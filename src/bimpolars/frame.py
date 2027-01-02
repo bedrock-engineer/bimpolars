@@ -47,7 +47,7 @@ BBOX_DTYPE = pl.Struct(
 )
 """The storage of the ``bbox`` column: the axis-aligned bounds of a mesh, in model coordinates.
 
-The column is a ``geopolars.BoxXYZ`` over this Struct, labelled with the BIM CRS. polars'
+The column is a ``geopolars.BoxXYZ`` over this Struct, labeled with the BIM CRS. polars'
 ``struct`` methods refuse the extension type, so read the bounds through its storage:
 ``pl.col("bbox").ext.storage().struct.field("xmin")``.
 """
@@ -102,6 +102,7 @@ def bim_crs(bimdf: pl.DataFrame) -> pyproj.CRS:
     ``native_geom`` is in the BIM CRS of the others. The CRS is PROJJSON text in the dtypes
     (``bimpolars.crs.crs_text``), so it travels with the rows through every polars operation,
     an empty frame included. Every bimpolars function checks its frame the way this one does.
+    The model's length unit is that of the axes, ``bim_crs(bimdf).axis_info[0].unit_name``.
 
     Args:
         bimdf (pl.DataFrame): A BIM DataFrame.
@@ -123,7 +124,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
 
     polars' own ``write_parquet`` keeps every dtype and its CRS too, so ``read_parquet`` and
     polars read either file back; this one also writes the metadata that other readers need.
-    The file metadata gets a ``METADATA_KEY`` entry with the CRS of the ``mesh`` column,
+    The file metadata gets a ``bimpolars`` entry with the CRS of the ``mesh`` column,
     ``{"columns": {"mesh": {"crs": <PROJJSON>}}}``. ``mesh`` keeps its
     ``bimpolars.Mesh`` type in the file, as an Arrow extension type. The geometry columns are
     written by
@@ -146,7 +147,7 @@ def write_parquet(bimdf: pl.DataFrame, file: str | Path | IO[bytes], **kwargs: A
         bimdf (pl.DataFrame): A BIM DataFrame.
         file (str | Path | IO[bytes]): Where to write: a path or a binary file object.
         **kwargs (Any): Passed on to ``polars.DataFrame.write_parquet``. A ``metadata`` dict is
-            written too, except that its ``METADATA_KEY`` entry is replaced by the one
+            written too, except that its ``bimpolars`` entry is replaced by the one
             described above when the frame has a ``mesh``, and its ``geo`` entry when the frame
             has a geometry column.
 
