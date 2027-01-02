@@ -709,6 +709,85 @@ def test_an_element_points_to_what_it_is_part_of() -> None:
     assert row(bimdf, "e1")["parent_id"] == "col-1"
 
 
+def sgeo_bytes(unit: int, body: bytes) -> bytes:
+    """An SGEO blob: the 16 bytes of its header, with the number of its unit, and a body."""
+    return b"SGEO" + bytes([1, 0, 0, 0]) + unit.to_bytes(2, "little") + bytes(6) + body
+
+
+def placement(x: float) -> str:
+    """The transform of an instance node that moves by ``x``."""
+    return f"1,0,0,{x},0,1,0,0,0,0,1,0,0,0,0,1"
+
+
+def geometry_tables() -> dict[str, pl.DataFrame]:
+    """The bundle with SGEO: the wall displays geometry 0 (in metres); the column an instance of
+    definition 20, which holds geometry 1 (in millimetres) and an instance of definition 21,
+    which holds geometry 2 (in millimetres); the empty instance a geometry that isn't SGEO."""
+    tables = bundle_tables()
+    instances = pl.DataFrame(
+        {
+            "id": [30, 31],
+            "kind": [2, 2],
+            "def_ref": [20, 21],
+            "transform": [placement(2.0), placement(500.0)],
+            "units": ["m", "mm"],
+        }
+    )
+    tables["envelope.nodes"] = pl.concat([tables["envelope.nodes"], instances], how="diagonal")
+    edges = pl.DataFrame(
+        {
+            "rel": [1, 1, 8, 4, 9, 4],
+            "src": [0, 2, 1, 20, 20, 21],
+            "dst": [0, 3, 30, 1, 31, 2],
+            "ord": [0, 0, 0, 0, 0, 0],
+        }
+    )
+    tables["envelope.relations"] = pl.concat([tables["envelope.relations"], edges])
+    tables["geometries"] = pl.DataFrame(
+        {
+            "geometryIndex": [0, 1, 2, 3],
+            "content": [sgeo_bytes(3, b"a"), sgeo_bytes(1, b"b"), sgeo_bytes(1, b"c"), b"3DGeo"],
+        }
+    )
+    return tables
+
+
+def test_native_geom_holds_the_sgeo_of_the_bundle(tmp_path) -> None:
+    tables = geometry_tables()
+    bimdf = read_speckle(model_objects(), tables)
+    (wall,) = row(bimdf, "w1")["native_geom"]
+    assert (wall["role"], wall["format"]) == ("body", "speckle/sgeo")
+    assert wall["data"] == sgeo_bytes(3, b"a")
+    # column by column, from metres to the millimetres of the model
+    assert wall["matrix"] == [1000, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 1]
+    column, nested = row(bimdf, "col-1")["native_geom"]
+    assert column["data"] == sgeo_bytes(1, b"b")
+    assert column["matrix"] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2000, 0, 0, 1]
+    assert nested["data"] == sgeo_bytes(1, b"c")
+    assert nested["matrix"][12:] == [2500, 0, 0, 1]
+    assert row(bimdf, "e1")["native_geom"] is None
+    assert row(bimdf, "level-7")["native_geom"] is None
+    # the overflow shards of a big bundle are read too
+    geometry = tables.pop("geometries")
+    for table, frame in tables.items():
+        frame.write_parquet(tmp_path / f"synthetic.{table}.parquet")
+    geometry[:1].write_parquet(tmp_path / "synthetic.geometries.parquet")
+    geometry[1:].write_parquet(tmp_path / "synthetic.geometries.1.parquet")
+    assert read_speckle(model_objects(), tmp_path).equals(bimdf)
+
+
+def test_native_geom_refuses_what_it_cannot_place() -> None:
+    tables = geometry_tables()
+    circle = pl.DataFrame({"rel": [9], "src": [21], "dst": [30], "ord": [0]})
+    tables["envelope.relations"] = pl.concat([tables["envelope.relations"], circle])
+    with pytest.raises(ValueError, match="instance definition 20 contains itself"):
+        read_speckle(model_objects(), tables)
+    tables = geometry_tables()
+    tables["geometries"] = pl.DataFrame({"geometryIndex": [0], "content": [sgeo_bytes(99, b"")]})
+    with pytest.raises(ValueError, match="unknown unit 99"):
+        read_speckle(model_objects(), tables)
+
+
 def test_envelope_kinds_and_relations_are_looked_up_by_name() -> None:
     # a bundle that numbers LEVEL and ON_LEVEL differently says so in its lookup tables
     tables = bundle_tables()

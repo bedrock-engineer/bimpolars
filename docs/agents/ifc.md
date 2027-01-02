@@ -44,4 +44,4 @@ its RepresentationIdentifier (`role` is that name in lower case).
   11.25 degrees. That's only for the axis: the exact curve stays in `data`.
 - Other items (breps, revolved and tapered solids) and profiles it cannot outline are skipped.
 
-`read_speckle` leaves `native_geom` Null.
+What `read_speckle` stores in `native_geom`: [speckle.md](speckle.md).

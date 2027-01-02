@@ -12,11 +12,13 @@ import warnings
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 
 pytest.importorskip("specklepy")
 
+from specklepy.bundle import sgeo
 from specklepy.objects.data_objects import DataObject
 from specklepy.objects.models.collections.collection import Collection
 
@@ -38,6 +40,8 @@ VERSIONS = {"arch": data.RVT_SPECKLE_ARCH, "str": data.RVT_SPECKLE_STR, "mep": d
 N_OBJECTS = {"arch": 13_194, "str": 5355, "mep": 16_173}
 N_ROWS = {"arch": 5877, "str": 939, "mep": 8629}
 N_MESHES = {"arch": 5568, "str": 918, "mep": 6942}
+N_SHAPES = {"arch": (8323, 2368), "str": (1744, 1716), "mep": (11_768, 3248)}
+"""The SGEO geometries in native_geom, and how many distinct ones."""
 N_BUNDLE_OBJECTS = {"arch": 5872, "str": 935, "mep": 8625}
 N_OWN_GEOMETRY_AND_PLACED = {"arch": 75, "str": 841, "mep": 10}
 """Elements with geometry of their own and a placement: what the plain to_base drops."""
@@ -217,6 +221,39 @@ def test_definition_geometry_carries_its_materials(
     # the meshes, not their CRS: the bundle names the model's CRS
     assert elements["mesh"].ext.storage().equals(bare["mesh"].ext.storage())
     assert full.filter(pl.col("class") == LEVEL_CLASS).height > 0
+
+
+def test_native_geom_is_the_geometry_of_the_mesh(
+    bucket_objects: list[dict], version: data.SpeckleVersion, which: str
+) -> None:
+    bimdf = read_speckle(bucket_objects, bucket_url(version))
+    shapes = bimdf.select("id", "native_geom").explode("native_geom").drop_nulls()
+    shapes = shapes.unnest("native_geom")
+    assert shapes.select("role", "media_type", "format").unique().rows() == [
+        ("body", "application/octet-stream", "speckle/sgeo")
+    ]
+    assert bimdf["native_geom"].is_null().equals(bimdf["mesh"].is_null())
+    assert (len(shapes), shapes["data"].n_unique()) == N_SHAPES[which]
+    # the bytes are the bundle's own
+    (table,) = data.fetch_bundle(version.bundle).glob("*.geometries.parquet")
+    assert shapes["data"].is_in(pl.read_parquet(table)["content"].implode()).all()
+    # decoded and placed, the SGEO fills the same box as the mesh (rounded to 0.01 mm)
+    decoded = {
+        content: np.reshape(sgeo.decode(content).vertices, (-1, 3))
+        for content in shapes["data"].unique()
+    }
+    boxes = dict(bimdf.select("id", pl.col("bbox").ext.storage()).iter_rows())
+    for (row_id,), rows in shapes.group_by("id"):
+        placed = []
+        for content, values in rows.select("data", "matrix").iter_rows():
+            matrix = np.reshape(values, (4, 4), order="F")
+            placed.append(decoded[content] @ matrix[:3, :3].T + matrix[:3, 3])
+        points = np.vstack(placed)
+        box = boxes[row_id]
+        low = [box["xmin"], box["ymin"], box["zmin"]]
+        high = [box["xmax"], box["ymax"], box["zmax"]]
+        assert points.min(axis=0) == pytest.approx(low, abs=0.01)
+        assert points.max(axis=0) == pytest.approx(high, abs=0.01)
 
 
 def test_bundle_model(version: data.SpeckleVersion, which: str) -> None:

@@ -88,3 +88,27 @@ same.equals(bimdf)  # True: the bucket's objects were built the same way
   one row. And the geometry of an instance definition gets the material the envelope attaches
   to it, so family instances are colored without the bundle at hand. The bucket's
   `speckle-v3-objects.parquet` was built this way, so both routes give equal frames.
+
+## Get the original geometry back
+
+`mesh` is the shape as triangles, for drawing. `native_geom` keeps the geometry that the bundle has for an
+element: the SGEO, Speckle's binary geometry format, without any change. It's a list, because one element
+can have several geometries. It needs the bundle, because the v3 objects don't contain SGEO.
+
+specklepy can read SGEO:
+
+```python
+from specklepy.bundle import sgeo
+
+wall = bimdf.filter(pl.col("class") == "Walls").row(0, named=True)
+shape = wall["native_geom"][0]
+mesh = sgeo.decode(shape["data"])
+shape["role"], shape["format"], type(mesh).__name__, mesh.units, len(mesh.vertices) // 3
+```
+
+```text
+('body', 'speckle/sgeo', 'Mesh', 'mm', 34)
+```
+
+So this wall was delivered as a mesh, as is everything in this model. The coordinates in `data` are those of the bundle, in the unit that the SGEO names. `matrix` puts the shape
+in its place in the BIM CRS, and is stored column by column, like the `matrix` of a [mesh](../meshes.md).

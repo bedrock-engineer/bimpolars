@@ -49,7 +49,15 @@ projected CRSs and footprints projected to XY).
   `envelope.rel_types`, with schema 1.5's numbers as the fallback.
 - The CRS is the root's `units`, else the bundle's, else the meshes' most common, else metres;
   never the Revit geolocation.
-- `native_geom` is Null.
+- `native_geom` holds the bundle's SGEO, byte for byte (joost, #82): `role` `body`, `media_type`
+  `application/octet-stream` (IANA has no type for SGEO), `format` `speckle/sgeo`. One shape per
+  geometry an object displays (`DISPLAY`) and per geometry of the definitions its instances place
+  (`DISPLAY_INSTANCE`, `DEFINES`, nested `DEFINES_INSTANCE`). `matrix` is the transform of the
+  instance, with the change from the unit in the SGEO header to the model unit. It is read from
+  the tables, not from the v3 objects, so it is null without a bundle.
+- Not in `native_geom` yet, because no sample bundle has them: the relations `SOLID` and
+  `CENTERLINE`, and geometries that are not SGEO (Rhino's 3dm, for example). All 8,534
+  geometries of the four samples are SGEO meshes.
 
 ## Bundles
 

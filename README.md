@@ -53,8 +53,7 @@ The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
 Some of this isn't in the code yet. The bimpolars functions check that the geometry has one BIM CRS,
-but not that there's an `id`. `read_ifc` fills `native_geom`, but `read_speckle` still leaves it empty.
-The matrix to earth-centered
+but not that there's an `id`. The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
