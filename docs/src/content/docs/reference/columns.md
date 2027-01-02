@@ -13,7 +13,7 @@ optional, and you can add your own.
 | [`parent_id`](#parent_id) | The `id` of the element that it's part of | `String` | the readers |
 | [`class`](#class) | What the element is | `Categorical` | the readers |
 | [`properties`](#properties) | Everything else that is known about it | `Map` | the readers |
-| [`native_geom`](#native_geom) | The shape as extrusions | `List` | [`read_ifc`](api.md#read_ifc) |
+| [`native_geom`](#native_geom) | The geometry in the format it was delivered in | `List` | [`read_ifc`](api.md#read_ifc) |
 | [`mesh`](#mesh) | The shape as triangles | `bimpolars.Mesh` | the readers |
 | [`bbox`](#bbox) | The box around the mesh | `geopolars.BoxXYZ` | the readers |
 | [`footprint`](#footprint) | The outline in plan | `geopolars.MultiPolygonXYZ` | [`with_footprint`](api.md#with_footprint) |
@@ -72,9 +72,15 @@ Every value has three fields, and one of them is filled:
 
 ## native_geom
 
-The [extrusions](glossary.md#extrusion) that make up the shape in the source. Only `read_ifc` fills it.
-From Speckle it's always null. The list can describe only a part of the element, because other kinds of
-solids are left out.
+The geometry of the element in the format it was delivered in. For an element from an IFC file, that's IFC.
+
+:::caution[It doesn't store that format yet]
+For now, the column holds a list of [extrusions](glossary.md#extrusion), which `read_ifc` makes from the
+extrusions in the IFC file. Other kinds of solids are left out, so the list can describe only a part of
+the element. `read_speckle` leaves the column empty.
+:::
+
+Each extrusion has these fields:
 
 | Field | Type | What it holds |
 |---|---|---|
