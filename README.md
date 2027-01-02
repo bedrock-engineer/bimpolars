@@ -42,7 +42,7 @@ DataFrame when they share a BIM CRS. All other columns are optional:
 | `class` | What the element is, such as `IfcBeam` or the Revit category `Walls` |
 | `parent_id` | The `id` of the element it's part of: a window's wall, a wall's storey, a storey's building |
 | `properties` | Everything else that is known about the element, its name included |
-| `native_geom` | The shape as extrusions: for each, the profile as a polygon, in which arcs are short straight segments, and the direction and length it's extruded in |
+| `native_geom` | The geometry of the element in the format it was delivered in. For an element from an IFC file, that's IFC |
 | `mesh` | The shape as triangles, with a matrix that [puts it in its place](docs/src/content/docs/meshes.md) |
 | `footprint`, `geog` | The outline in plan, in the BIM CRS and in longitude and latitude |
 | `lightbim` | The element as a line or a plane, for structural analysis |
@@ -52,7 +52,10 @@ The BIM CRS of a model that isn't placed on earth yet is a plain engineering CRS
 length unit. Once the model is placed, it's a georeferenced BIM CRS. An element without geometry, such as a storey, is a row with empty geometry columns.
 
 Some of this isn't in the code yet. The bimpolars functions check that the geometry has one BIM CRS,
-but not that there's an `id`. `native_geom` only holds extrusions, and only from IFC. The matrix to earth-centered
+but not that there's an `id`. `native_geom` doesn't store the delivered format yet: `read_ifc` converts
+each extrusion in the IFC file to a profile, as a polygon in which arcs are short straight segments, and the
+direction and length it's extruded in. Other solids are only in `mesh`, and `read_speckle` leaves `native_geom` empty.
+The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS.
 
 ## BIM data in a DataFrame
