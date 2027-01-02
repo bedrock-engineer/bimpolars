@@ -2,7 +2,7 @@ import polars as pl
 import pytest
 
 from bimpolars import PROPERTIES_DTYPE, prop, properties_series, unnest_properties
-from bimpolars.properties import layout_4_properties, property_rows
+from bimpolars.properties import property_rows
 
 
 def plain(series: pl.Series) -> list[dict[str, object]]:
@@ -96,26 +96,3 @@ def test_unnest_refuses_what_it_cannot_do() -> None:
 def test_null_maps_have_no_values() -> None:
     series = pl.Series("properties", [None, {"a": {"number": 1.0}}], dtype=PROPERTIES_DTYPE)
     assert property_rows(series)["row"].to_list() == [1]
-
-
-def test_the_struct_of_layout_4_becomes_a_map() -> None:
-    dtype = pl.Struct(
-        {
-            "A": pl.Struct({"n": pl.Int64, "b": pl.Boolean, "l": pl.List(pl.Int64)}),
-            "B": pl.Struct({"s": pl.String}),
-        }
-    )
-    rows = [{"A": {"n": 1, "b": None, "l": [1, 2]}, "B": None}, None, {"A": None, "B": {"s": "x"}}]
-    series = layout_4_properties(
-        pl.Series("properties", rows, dtype=dtype),
-        pl.DataFrame({"name": ["w", None, None], "elevation": [None, 3.0, None]}),
-    )
-    assert plain(series) == [
-        {"name": "w", "A.n": 1.0, "A.l": "[1, 2]"},
-        {"elevation": 3.0},
-        {"B.s": "x"},
-    ]
-    empty = layout_4_properties(
-        pl.Series("properties", [None, None], dtype=pl.Null), pl.DataFrame()
-    )
-    assert empty.dtype == PROPERTIES_DTYPE and plain(empty) == [{}, {}]
