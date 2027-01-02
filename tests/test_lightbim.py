@@ -23,9 +23,10 @@ from bimpolars import (
 from bimpolars.frame import MODEL_COLUMNS
 from bimpolars.geometry import crs_label, geometries
 from bimpolars.geoparquet import GEO_METADATA_KEY
+from bimpolars.ifc import extrusions
 from bimpolars.lightbim import CLASSES, KIND_DTYPE, LIGHTBIM_DTYPE, QA_DTYPE, Kind
 from bimpolars.mesh import mesh_arrays
-from tests.synthetic import SPATIAL, box, merged, model, rotated_box, sweep, translation
+from tests.synthetic import SPATIAL, box, extruded, merged, model, rotated_box, translation
 
 PROXY = "IfcBuildingElementProxy"
 
@@ -160,19 +161,19 @@ def test_a_wall_with_openings_gets_holes_and_parts() -> None:
     assert plane_area(parts) == pytest.approx(5000 * 3000)
 
 
-def test_the_sweep_places_the_axis() -> None:
+def test_the_extrusion_places_the_axis() -> None:
     profile = shapely.box(-250, -400, 250, 400)
-    # The sweep says the profile's centroid is at x = 300, not at the mesh's centre x = 250
+    # The extrusion says the profile's centroid is at x = 300, not at the mesh's centre x = 250
     column = {"id": "column", "class": "IfcColumn", "parent_id": "storey"}
     column["mesh"] = box(0, 0, 0, 500, 800, 3000)
-    column["native_geom"] = [sweep(translation(300, 400, 0), profile, 3000)]
-    longer = sweep(translation(300, 400, 0), profile, 4000, clipped=True)
+    column["native_geom"] = [extruded(translation(300, 400, 0), profile, 3000)]
+    longer = extruded(translation(300, 400, 0), profile, 4000, clipped=True)
     clipped = {**column, "id": "clipped", "native_geom": [longer]}
     # A beam extruded across its width: the profile is the side view, the depth the width
     sideways = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], dtype=float)
     beam = {"id": "beam", "class": "IfcBeam", "parent_id": "storey"}
     beam["mesh"] = box(0, 0, 0, 6000, 300, 400)
-    beam["native_geom"] = [sweep(sideways, shapely.box(0, 0, 6000, 400), 300)]
+    beam["native_geom"] = [extruded(sideways, shapely.box(0, 0, 6000, 400), 300)]
     frame = reduce([column, clipped, beam])
     assert frame["source"].to_list() == ["extrusion", "extrusion, cuts ignored", "extrusion"]
     assert frame["rule"].to_list() == ["class"] * 3
@@ -184,13 +185,13 @@ def test_the_sweep_places_the_axis() -> None:
     assert row(frame, "beam")["role"] == "beam"
 
 
-def test_the_sweep_places_the_midplane() -> None:
+def test_the_extrusion_places_the_midplane() -> None:
     slab = {"id": "slab", "class": "IfcSlab", "parent_id": "storey"}
     slab["mesh"] = box(0, 0, 0, 4000, 3000, 250)
-    slab["native_geom"] = [sweep(np.eye(4), shapely.box(0, 0, 4000, 3000), 250)]
+    slab["native_geom"] = [extruded(np.eye(4), shapely.box(0, 0, 4000, 3000), 250)]
     wall = {"id": "wall", "class": "IfcWallStandardCase", "parent_id": "storey"}
     wall["mesh"] = box(0, 0, 0, 6000, 300, 3000)
-    wall["native_geom"] = [sweep(np.eye(4), shapely.box(0, 0, 6000, 300), 3000)]
+    wall["native_geom"] = [extruded(np.eye(4), shapely.box(0, 0, 6000, 300), 3000)]
     frame = reduce([slab, wall])
     assert frame["member"].to_list() == ["surface", "surface"]
     assert frame["role"].to_list() == ["slab", "wall"]
@@ -414,7 +415,7 @@ def test_sixty5_structural_kinds(sixty5_lightbim: pl.DataFrame) -> None:
     assert members.filter(~proxy)["load_bearing"].all()
     assert members.filter(proxy)["load_bearing"].null_count() == 1
     assert dict(members["rule"].value_counts().iter_rows()) == {"class": 1362, "shape": 1}
-    # The axis or midplane comes from the IFC sweep wherever there is one: the breps (4 beams,
+    # The axis or midplane comes from the IFC extrusion wherever there is one: the breps (4 beams,
     # 8 columns, a slab, 3 walls), the supports and the proxy fall back to the mesh
     sources = members.group_by("source").len()
     assert dict(sources.iter_rows()) == {
@@ -488,7 +489,7 @@ def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: pl.DataFram
     z_sections = curves.filter(pl.col("class") == "IfcBeam")["name"].str.contains("Z_profiel")
     assert z_sections.sum() == 89
     assert lengths[z_sections.to_numpy()].max() < 424
-    # A beam with a sweep lies on the centroid line of its profile: on the centre of the
+    # An extruded beam lies on the centroid line of its profile: on the centre of the
     # section for the rectangles, HEAs and hollow sections, off it by the centroid's offset
     # for the angles (43 mm for an L200x200x20), the UNPs and the Z sections
     swept = sixty5_lightbim.filter(
@@ -496,11 +497,13 @@ def test_sixty5_structural_curves_lie_on_their_axis(sixty5_lightbim: pl.DataFram
         & pl.col("lightbim_qa").struct.field("source").str.starts_with("extrusion")
     )
     assert len(swept) == 350
-    for wkb, sweeps in zip(swept["lightbim"], swept["native_geom"], strict=True):
+    for wkb, shapes in zip(swept["lightbim"], swept["native_geom"], strict=True):
         start, end = coordinates(shapely.from_wkb(wkb))
-        sweep = max(sweeps, key=lambda s: shapely.from_wkb(s["profile"]).area * s["depth"])
-        centroid = shapely.from_wkb(sweep["profile"]).centroid
-        point = (np.array(sweep["placement"]).reshape(4, 4) @ [centroid.x, centroid.y, 0, 1])[:3]
+        (body,) = [shape for shape in shapes if shape["role"] == "body"]
+        (solid,) = extrusions(body["data"])
+        centroid = solid.profile.centroid
+        placement = np.array(body["matrix"]).reshape(4, 4, order="F") @ solid.placement
+        point = (placement @ [centroid.x, centroid.y, 0, 1])[:3]
         axis = (end - start) / np.linalg.norm(end - start)
         relative = point - start
         assert np.linalg.norm(relative - (relative @ axis) * axis) < 1e-6

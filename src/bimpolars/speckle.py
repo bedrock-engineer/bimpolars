@@ -31,7 +31,7 @@ import polars as pl
 
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.data import fetch_bundle
-from bimpolars.frame import model_frame
+from bimpolars.frame import NATIVE_GEOM_DTYPE, model_frame
 from bimpolars.mesh import UNSTYLED, SourceMesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import ELEVATION_KEY, NAME_KEY, properties_series
 
@@ -98,6 +98,24 @@ _SUBELEMENT = 3
 """The envelope's relation from an object to an object that is part of it (SUBELEMENT)."""
 _HAS_MATERIAL = 5
 """The envelope's relation from a geometry to its material (HAS_MATERIAL)."""
+_INSTANCE_KIND = 2
+"""The envelope's node kind of a placement of a definition (INSTANCE)."""
+_DISPLAY = 1
+"""The envelope's relation from an object to a geometry of its own (DISPLAY)."""
+_DEFINES = 4
+"""The envelope's relation from a definition to a geometry in it (DEFINES)."""
+_DISPLAY_INSTANCE = 8
+"""The envelope's relation from an object to an instance that places it (DISPLAY_INSTANCE)."""
+_DEFINES_INSTANCE = 9
+"""The envelope's relation from a definition to an instance nested in it (DEFINES_INSTANCE)."""
+
+SGEO_MEDIA_TYPE = "application/octet-stream"
+"""The ``media_type`` of the SGEO in ``native_geom``, for which IANA has no type of its own."""
+SGEO_FORMAT = "speckle/sgeo"
+"""The ``format`` of the SGEO in ``native_geom``."""
+_SGEO_MAGIC = b"SGEO"
+_SGEO_UNITS = (None, "mm", "cm", "m", "km", "in", "ft", "yd", "mi")
+"""The unit that an SGEO blob names with the 16-bit number at byte 8 of its header."""
 _SQLITE_CHUNK = 500
 """Objects fetched per SQLite query, under the 999 variables an older SQLite allows."""
 
@@ -243,7 +261,11 @@ def read_speckle(
       case. A value keeps the unit Revit states for its parameter (the eav ``unit`` column:
       lengths in millimeters, areas in square meters, volumes in cubic meters); it is not
       scaled to the model unit.
-    - ``native_geom``: null.
+    - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the geometry of the element as the bundle
+      has it: one shape per SGEO geometry, those of its instances included. ``role`` is
+      ``body``, ``data`` the SGEO, byte for byte, and ``matrix`` the transform of the instance
+      with the change from the unit of the SGEO to the model unit. Null without a bundle, and
+      for an element that the bundle has no SGEO for.
     - ``mesh``: ``bimpolars.MESH_DTYPE`` in model units, faces sorted by style; ``bbox``
       its bounds. Quads and n-gons are fan-triangulated. Positions are rounded to 0.01 mm, so
       that shapes the model repeats are exactly equal. A style is the ``RenderMaterial`` of
@@ -285,6 +307,8 @@ def read_speckle(
         ValueError: If the bundle folder is missing, or its URL is outside the bucket.
         ValueError: If the bundle lacks ``eav.objects``, ``eav.paths`` or ``eav.eav``.
         ValueError: If the bundle holds two tables of one name.
+        ValueError: If the bundle nests an instance definition in itself.
+        ValueError: If an SGEO geometry of the bundle names a unit this module does not know.
         urllib.error.URLError: If downloading a table of a bundle named by its URL fails.
     """
     if not objects:
@@ -610,6 +634,22 @@ class _BundleTables:
             raise ValueError(f"{self._folder} holds more than one {table} table: {paths}")
         return pl.read_parquet(paths[0])
 
+    def geometries(self) -> dict[int, bytes]:
+        """The SGEO of the bundle by geometry index, from every shard of the table."""
+        if self._folder is None:
+            table = self.get("geometries")
+            shards = [] if table is None else [table]
+        else:
+            paths = sorted(self._folder.glob("*.geometries.parquet"))
+            paths += sorted(self._folder.glob("*.geometries.[0-9]*.parquet"))
+            shards = [pl.read_parquet(path, columns=["geometryIndex", "content"]) for path in paths]
+        return {
+            index: content
+            for shard in shards
+            for index, content in shard.select("geometryIndex", "content").iter_rows()
+            if content is not None and content[:4] == _SGEO_MAGIC
+        }
+
     def require(self, table: str) -> pl.DataFrame:
         """One table that the bundle must have."""
         frame = self.get(table)
@@ -622,8 +662,10 @@ class _BundleInfo:
     """What ``read_speckle`` takes from a bundle, keyed by applicationId."""
 
     def __init__(self, tables: _BundleTables) -> None:
+        self._tables = tables
         objects = tables.require("eav.objects")
         app_ids: dict[int, str] = dict(objects.select("object_index", "application_id").iter_rows())
+        self._index_to_app_id = app_ids
         self.app_ids: list[str] = list(dict.fromkeys(app_ids.values()))
         paths: dict[int, str] = dict(
             tables.require("eav.paths").select("path_index", "path").iter_rows()
@@ -718,6 +760,92 @@ class _BundleInfo:
         file_name = self.model.get("document.fileName")
         self.name: str | None = Path(file_name).stem if file_name else None
 
+    def native_geoms(self, unit: LinearUnit) -> dict[str, list[dict[str, Any]]]:
+        """The shapes of ``native_geom`` by applicationId, placed in a model in ``unit``.
+
+        An object displays geometries of its own, and instances: each places a definition,
+        which has geometries and may have instances in turn.
+        """
+        nodes = self._tables.get("envelope.nodes")
+        relations = self._tables.get("envelope.relations")
+        geometries = self._tables.geometries()
+        if nodes is None or relations is None or not geometries:
+            return {}
+        rel_types = self._tables.get("envelope.rel_types")
+        kinds = self._tables.get("envelope.node_kinds")
+        targets: dict[int, dict[int, list[int]]] = {}
+        codes = [
+            _code(rel_types, "rel", name, default)
+            for name, default in (
+                ("DISPLAY", _DISPLAY),
+                ("DEFINES", _DEFINES),
+                ("DISPLAY_INSTANCE", _DISPLAY_INSTANCE),
+                ("DEFINES_INSTANCE", _DEFINES_INSTANCE),
+            )
+        ]
+        for rel, source, target in (
+            relations.filter(pl.col("rel").is_in(codes))
+            .sort("ord", maintain_order=True)
+            .select("rel", "src", "dst")
+            .iter_rows()
+        ):
+            targets.setdefault(rel, {}).setdefault(source, []).append(target)
+        display, defines, places, nests = (targets.get(code, {}) for code in codes)
+        instances = {
+            node_id: (definition, transform, units)
+            for node_id, definition, transform, units in nodes.filter(
+                pl.col("kind") == _code(kinds, "kind", "INSTANCE", _INSTANCE_KIND)
+            )
+            .select("id", "def_ref", "transform", "units")
+            .iter_rows()
+        }
+
+        def scale(units: str | None) -> float:
+            if not units or units == "none":
+                return 1.0
+            return _unit(units).conversion_factor / unit.conversion_factor
+
+        def shapes(
+            own: list[int],
+            placed: list[int],
+            outer: np.ndarray[Any, np.dtype[np.float64]],
+            inside: frozenset[int] = frozenset(),
+        ) -> Iterator[dict[str, Any]]:
+            for index in own:
+                content = geometries.get(index)
+                if content is None:
+                    continue
+                matrix = outer.copy()
+                matrix[:3, :3] *= scale(_sgeo_units(content))
+                yield {
+                    "role": "body",
+                    "media_type": SGEO_MEDIA_TYPE,
+                    "format": SGEO_FORMAT,
+                    "data": content,
+                    "matrix": matrix.ravel(order="F").tolist(),
+                }
+            for node_id in placed:
+                if node_id not in instances:
+                    continue
+                definition, transform, units = instances[node_id]
+                if definition in inside:
+                    raise ValueError(f"instance definition {definition!r} contains itself")
+                inner = None if transform is None else [float(v) for v in transform.split(",")]
+                yield from shapes(
+                    defines.get(definition, []),
+                    nests.get(definition, []),
+                    outer @ _transform(inner, scale(units)),
+                    inside | {definition},
+                )
+
+        found: dict[str, list[dict[str, Any]]] = {}
+        for object_index, app_id in self._index_to_app_id.items():
+            own = display.get(object_index, [])
+            placed = places.get(object_index, [])
+            if own or placed:
+                found.setdefault(app_id, []).extend(shapes(own, placed, np.eye(4)))
+        return {app_id: listed for app_id, listed in found.items() if listed}
+
     def _take(self, app_id: str, own: list[tuple[str, Any]], typed: list[tuple[str, Any]]) -> None:
         """Files an object's eav values, its own winning over its type's, into sets.
 
@@ -737,6 +865,14 @@ class _BundleInfo:
             fields.setdefault(pset, {}).setdefault(key, value)
         if fields:
             self.fields[app_id] = fields
+
+
+def _sgeo_units(content: bytes) -> str | None:
+    """The unit that the header of an SGEO blob names, None when it names none."""
+    code = int.from_bytes(content[8:10], "little")
+    if code >= len(_SGEO_UNITS):
+        raise ValueError(f"unknown unit {code} in the header of an SGEO geometry")
+    return _SGEO_UNITS[code]
 
 
 def _parents(part_of: Mapping[str, str], level_of: Mapping[str, str]) -> dict[str, str]:
@@ -883,6 +1019,10 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             parents.append(info.parent_of.get(app_id))
             properties.append({NAME_KEY: info.names.get(app_id), **info.fields.get(app_id, {})})
             positions.append(None)
+    shapes = info.native_geoms(unit) if info is not None else {}
+    native_geom = pl.Series(
+        "native_geom", [shapes.get(row_id) for row_id in ids], dtype=NATIVE_GEOM_DTYPE
+    )
     geometry = mesh_frame(meshes, unit=unit.conversion_factor)
     gather = pl.Series(positions, dtype=pl.UInt32)
     return pl.DataFrame(
@@ -891,7 +1031,7 @@ def _frame(rows: list[_Row], info: _BundleInfo | None, unit: LinearUnit) -> pl.D
             pl.Series("parent_id", parents, dtype=pl.String),
             pl.Series("class", classes, dtype=pl.Categorical),
             properties_series(properties),
-            pl.Series("native_geom", [None] * len(ids), dtype=pl.Null),
+            native_geom,
             geometry["mesh"].gather(gather),
             geometry["bbox"].gather(gather),
         ]
@@ -1088,6 +1228,8 @@ __all__ = [
     "LEVEL_CLASS",
     "LEVEL_ID_PREFIX",
     "OBJECT_SET",
+    "SGEO_FORMAT",
+    "SGEO_MEDIA_TYPE",
     "SPECKLE_UNITS",
     "Bundle",
     "SpeckleObject",

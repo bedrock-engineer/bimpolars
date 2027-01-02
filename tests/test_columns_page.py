@@ -39,7 +39,7 @@ def test_the_page_lists_every_column() -> None:
     ("column", "dtypes"),
     [
         ("properties", [PROPERTY_VALUE_DTYPE]),
-        ("native_geom", [bim.SWEEP_DTYPE]),
+        ("native_geom", [bim.NATIVE_SHAPE_DTYPE]),
         ("mesh", [bim.MESH_DTYPE, bim.PRIMITIVE_DTYPE, bim.MATERIAL_DTYPE]),
         ("lightbim_kind", [KIND_DTYPE]),
         ("lightbim_qa", [QA_DTYPE]),

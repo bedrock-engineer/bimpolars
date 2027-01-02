@@ -46,7 +46,7 @@ from bimpolars.geoparquet import GEO_METADATA_KEY, geo_metadata, write_geoparque
 from bimpolars.lightbim import QA_DTYPE
 from bimpolars.mesh import mesh_arrays
 from tests.reading import read_geometry
-from tests.synthetic import SPATIAL, box, model, sweep, translation
+from tests.synthetic import SPATIAL, box, extruded, model, translation
 
 
 class Site(NamedTuple):
@@ -536,12 +536,12 @@ def test_georeferenced_model_writes_geoparquet_in_the_target_crs(
 
 
 def native_geom_model() -> pl.DataFrame:
-    """The column model with the column's sweep in native_geom, as read_ifc fills it."""
+    """The column model with the column's IFC body in native_geom, as read_ifc fills it."""
     bimdf = column_model()
     profile = shapely.box(-250, -400, 250, 400)
     native = pl.Series(
         "native_geom",
-        [None, None, None, [sweep(translation(260, 420, 3200), profile, 2800)]],
+        [None, None, None, [extruded(translation(260, 420, 3200), profile, 2800)]],
         dtype=NATIVE_GEOM_DTYPE,
     )
     return bimdf.with_columns(native)
@@ -636,20 +636,19 @@ def test_an_affine_target_keeps_native_geom() -> None:
     assert (
         np.abs((homogeneous @ matrix.T)[:, :3] - SIXTY5.to_rd(SITE_POINTS)).max() < AFFINE_TOLERANCE
     )
-    # The matrix is composed onto the sweep's placement: the profile and the depth stay in
-    # the sweep's millimetres and the placement, scale included, takes them to RD metres
+    # The matrix is composed onto that of the shape: the IFC in data stays in millimetres and
+    # the matrix, scale included, takes it to RD metres
     rd = to_crs(bimdf, "EPSG:7415")
     assert rd.schema["native_geom"] == NATIVE_GEOM_DTYPE
     assert rd["native_geom"].null_count() == 3
     (moved,) = rd["native_geom"][3]
     (original,) = bimdf["native_geom"][3]
-    placement = np.array(moved["placement"]).reshape(4, 4)
+    placement = np.array(moved["matrix"]).reshape(4, 4, order="F")
     origin = placement @ np.array([0.0, 0.0, 0.0, 1.0])
     assert origin[:3] == pytest.approx(SIXTY5.to_rd([[260, 420, 3200]])[0], abs=1e-6)
     assert np.linalg.norm(placement[:3, :3], axis=0) == pytest.approx(0.001)
-    assert moved["profile"] == original["profile"] and moved["depth"] == 2800.0
-    assert moved["direction"] == [0.0, 0.0, 1.0]
-    # The LightBIM axis of the moved sweep is the moved LightBIM axis
+    assert {**moved, "matrix": None} == {**original, "matrix": None}
+    # The LightBIM axis of the moved body is the moved LightBIM axis
     rd_first = with_lightbim(with_footprint(rd))
     site_first = to_crs(with_lightbim(with_footprint(bimdf)), "EPSG:7415")
     for moved_bdf in (rd_first, site_first):
@@ -671,8 +670,8 @@ def test_an_affine_target_keeps_native_geom() -> None:
         shapely.get_coordinates(axis_site_first, include_z=True), abs=1e-6
     )
     # A native_geom of another layout cannot be placed; an empty column passes through
-    sweeps = pl.Series("native_geom", [None, None, None, {"depth": 2800.0}])
-    placeholder = bimdf.with_columns(sweeps)
+    other = pl.Series("native_geom", [None, None, None, {"depth": 2800.0}])
+    placeholder = bimdf.with_columns(other)
     with pytest.raises(TypeError, match="NATIVE_GEOM_DTYPE"):
         to_crs(placeholder, "EPSG:7415")
     empty = bimdf.with_columns(pl.Series("native_geom", [None] * 4, dtype=pl.Null))

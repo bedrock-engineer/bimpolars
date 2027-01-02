@@ -19,18 +19,29 @@ parent. The row under `IfcProject` has none, because the project is no product.
 
 ## native_geom
 
-`native_geom` (`frame.NATIVE_GEOM_DTYPE`, a List of `SWEEP_DTYPE`) holds the
-`IfcExtrudedAreaSolid` body items `read_ifc` can read:
+`native_geom` stores the geometry of an element in the format it was delivered in (joost, #82): for
+`read_ifc` that's IFC. It's a List of `frame.NATIVE_SHAPE_DTYPE`, one per shape representation, whatever
+its RepresentationIdentifier (`role` is that name in lower case).
+
+- `data` is a small IFC file that `ifc._ShapeFile` writes from the model's own lines: `#1` is the
+  IfcShapeRepresentation, `#2` the project with its units and contexts, and then what the
+  representation refers to. The lines are numbered anew, so shapes that the model repeats are equal
+  byte for byte and Parquet compresses them away.
+- The OwnerHistory of the project is left out: it names people. IFC2X3 requires one, so a strict
+  validator complains about these files. ifcopenshell reads them.
+- An entity doesn't keep its `ifcopenshell.file` alive: give the file of `from_string` a name as long
+  as you use its entities.
+- `matrix` is the placement of the product, column-major.
+- Styles aren't in it: an IfcStyledItem refers to the solid, and not the other way around.
+
+`ifc.extrusions(data)` reads the extruded solids of a body for LightBIM ([lightbim.md](lightbim.md)):
 
 - Mapped items resolved recursively; a DIFFERENCE or INTERSECTION `IfcBooleanResult` reduced
   to its first operand (`clipped`), a UNION to both operands.
-- The profile as 2D ISO WKB in the sweep's XY plane: rectangle and hollow, circle and hollow,
+- The profile as a shapely Polygon: rectangle and hollow, circle and hollow,
   I-shape and asymmetric I-shape in IFC2X3's and IFC4's attribute names, arbitrary closed with
   voids; polylines, composite curves, trimmed circles and lines, indexed poly curves; arcs at
-  11.25 degrees as the notebook did.
-- `placement` row-major from sweep to model coordinates.
+  11.25 degrees. That's only for the axis: the exact curve stays in `data`.
+- Other items (breps, revolved and tapered solids) and profiles it cannot outline are skipped.
 
-Other items (breps, revolved and tapered sweeps) and profiles it cannot outline are skipped, so
-a list can cover part of a body; null without any. `read_speckle` leaves it Null. `to_crs`
-moves the placements ([geobim.md](geobim.md)) and LightBIM takes its axes and planes from the
-largest sweep ([lightbim.md](lightbim.md)).
+What `read_speckle` stores in `native_geom`: [speckle.md](speckle.md).

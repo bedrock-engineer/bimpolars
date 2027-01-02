@@ -64,7 +64,7 @@ Read the doc of an area before you change its code or write its tests:
 
 - [The frame](docs/agents/frame.md): rows and columns, the geopolars geometry columns and
   their CRS, openings and `parent_id`, `properties`, the `mesh` column.
-- [read_ifc](docs/agents/ifc.md): the `attributes` set and the `native_geom` sweeps.
+- [read_ifc](docs/agents/ifc.md): the `attributes` set and the IFC in `native_geom`.
 - [Speckle](docs/agents/speckle.md): `read_speckle`, bundles and `bundle_objects`.
 - [Footprints and GeoParquet](docs/agents/features.md): `with_footprint`, `plan_outline`, the
   geometry columns on disk and the `geo` metadata.

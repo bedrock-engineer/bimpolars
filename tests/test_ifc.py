@@ -2,10 +2,11 @@
 
 import geopolars as geo
 import ifcopenshell
+import ifcopenshell.geom
 import numpy as np
 import polars as pl
 import pytest
-import shapely
+from ifcopenshell.util.unit import calculate_unit_scale as unit_scale
 
 from bimpolars import (
     MESH_DTYPE,
@@ -19,6 +20,7 @@ from bimpolars import (
     write_parquet,
 )
 from bimpolars.frame import MODEL_COLUMNS, bim_projjson
+from bimpolars.ifc import extrusions
 from bimpolars.mesh import UNSTYLED_RGBA, mesh_arrays
 from bimpolars.properties import ATTRIBUTES_PSET, PROPERTIES_DTYPE, property_rows
 from tests.synthetic import materials, mesh_rows, style_faces
@@ -224,55 +226,78 @@ def test_prefab_facade() -> None:
     assert bim_projjson(bimdf)["coordinate_system"]["axis"][0]["unit"]["name"] == "millimetre"
 
 
-def test_native_geom_holds_the_extruded_sweeps(sixty5_structural: pl.DataFrame) -> None:
+def test_native_geom_holds_every_representation(sixty5_structural: pl.DataFrame) -> None:
     frame = sixty5_structural
-    sweeps = frame.select("class", "bbox", n=pl.col("native_geom").list.len())
-    per_class = sweeps.group_by("class").agg(
-        pl.col("n").is_not_null().sum().alias("rows"), pl.col("n").sum().alias("sweeps")
-    )
-    counts = {klass: (rows, n) for klass, rows, n in per_class.iter_rows()}
-    # Every element whose body is extruded has its sweeps; the breps (4 beams, 8 columns, a
-    # slab, the 3 IfcWalls, a footing's surface model) do not
-    assert counts["IfcBeam"] == (350, 350)
-    assert counts["IfcColumn"] == (379, 379)  # mapped items of the column types
-    assert counts["IfcWallStandardCase"] == (296, 296)
-    assert counts["IfcSlab"] == (69, 69)
-    assert counts["IfcFooting"] == (105, 106)
-    assert counts["IfcPile"] == (146, 146)
-    assert counts["IfcOpeningElement"] == (1284, 1284)
-    assert counts["IfcBuildingElementProxy"] == (1, 21)  # the origin marker, a mapped block
-    assert counts["IfcBuildingStorey"] == (0, 0)
-    assert frame.filter(pl.col("mesh").is_null())["native_geom"].null_count() == 40
-    items = frame.select(pl.col("native_geom").explode().alias("sweep")).drop_nulls()
-    items = items.unnest("sweep")
-    assert len(items) == 350 + 379 + 296 + 69 + 106 + 146 + 1284 + 21
-    assert items["type"].unique().to_list() == ["IfcExtrudedAreaSolid"]
-    assert set(items["profile_type"].unique()) == {
-        "IfcArbitraryClosedProfileDef",
-        "IfcArbitraryProfileDefWithVoids",
-        "IfcCircleProfileDef",
-        "IfcIShapeProfileDef",
-        "IfcRectangleProfileDef",
+    # the 40 spatial rows and grids without a mesh: the grids have a footprint, their lines
+    without_mesh = frame.filter(pl.col("mesh").is_null())["native_geom"]
+    assert without_mesh.null_count() == 40 - 19
+    shapes = frame.select("class", pl.col("native_geom")).explode("native_geom").drop_nulls()
+    shapes = shapes.unnest("native_geom")
+    roles = {(c, r): n for c, r, n in shapes.group_by("class", "role").len().iter_rows()}
+    assert sum(n for (_, role), n in roles.items() if role == "body") == 2647
+    assert {klass: n for (klass, role), n in roles.items() if role == "axis"} == {
+        "IfcBeam": 354,
+        "IfcWall": 3,
+        "IfcWallStandardCase": 296,
     }
-    assert items["clipped"].sum() == 11 + 20  # clipped beams and walls
-    assert (items["depth"] > 0).all()
-    directions = np.stack(items["direction"].to_numpy())
-    assert np.linalg.norm(directions, axis=1) == pytest.approx(1.0)
-    assert set(np.abs(directions[:, 2]).round(9)) == {1.0}  # every sweep goes along its own z
-    # A sweep's placement puts the profile where the mesh is: a column's profile centroid at
-    # the plan centre of its bounding box, its depth the height of the box
-    columns = frame.filter(pl.col("class") == "IfcColumn").filter(
-        pl.col("native_geom").is_not_null()
+    assert {klass: n for (klass, role), n in roles.items() if role == "footprint"} == {
+        "IfcGrid": 19
+    }
+    assert shapes["media_type"].unique().to_list() == ["application/p21"]
+    assert shapes["format"].unique().to_list() == ["buildingsmart/ifc2x3"]
+    # shapes that the model repeats are equal byte for byte
+    assert shapes.filter(pl.col("role") == "body")["data"].n_unique() == 1853
+
+
+def test_native_geom_gives_the_shape_back(sixty5_structural: pl.DataFrame) -> None:
+    """Every tenth body, meshed from its own file, has the vertices of the model's mesh."""
+    frame = sixty5_structural.filter(pl.col("mesh").is_not_null()).gather_every(10)
+    settings = ifcopenshell.geom.settings()
+    meshes = mesh_arrays(frame["mesh"])
+    for row, shapes in enumerate(frame["native_geom"]):
+        (body,) = [shape for shape in shapes if shape["role"] == "body"]
+        file = ifcopenshell.file.from_string(body["data"].decode())
+        assert file.by_id(1).is_a("IfcShapeRepresentation")
+        assert unit_scale(file) == 0.001  # the units come along
+        # ifcopenshell gives a loose representation in metres
+        local = np.array(ifcopenshell.geom.create_shape(settings, file.by_id(1)).verts) * 1000
+        matrix = np.array(body["matrix"]).reshape(4, 4, order="F")
+        placed = np.c_[local.reshape(-1, 3), np.ones(len(local) // 3)] @ matrix.T
+        vertices, _ = meshes.row(row)
+        assert placed[:, :3].min(axis=0) == pytest.approx(vertices.min(axis=0), abs=0.02)
+        assert placed[:, :3].max(axis=0) == pytest.approx(vertices.max(axis=0), abs=0.02)
+
+
+def test_extrusions_reads_the_solids_of_a_body(sixty5_structural: pl.DataFrame) -> None:
+    bodies = (
+        sixty5_structural.select("class", "native_geom")
+        .explode("native_geom")
+        .drop_nulls()
+        .unnest("native_geom")
+        .filter(pl.col("role") == "body")
     )
-    for sweep, bbox in zip(columns["native_geom"], columns["bbox"], strict=True):
-        (sweep,) = sweep
-        placement = np.array(sweep["placement"]).reshape(4, 4)
-        centroid = shapely.from_wkb(sweep["profile"]).centroid
-        placed = placement @ np.array([centroid.x, centroid.y, 0.0, 1.0])
-        assert placed[0] == pytest.approx((bbox["xmin"] + bbox["xmax"]) / 2, abs=0.02)
-        assert placed[1] == pytest.approx((bbox["ymin"] + bbox["ymax"]) / 2, abs=0.02)
-        # the mesh's positions are rounded to 0.01 mm
-        assert sweep["depth"] == pytest.approx(bbox["zmax"] - bbox["zmin"], abs=0.01)
+    counts: dict[str, list[int]] = {}
+    clipped = 0
+    for klass, data_ in zip(bodies["class"], bodies["data"], strict=True):
+        solids = extrusions(data_)
+        row = counts.setdefault(klass, [0, 0])
+        row[0] += bool(solids)
+        row[1] += len(solids)
+        clipped += sum(solid.clipped for solid in solids)
+    # Every element whose body is extruded has its extrusions; the breps (4 beams, 8 columns, a
+    # slab, the 3 IfcWalls, a footing's surface model) do not
+    assert counts == {
+        "IfcBeam": [350, 350],
+        "IfcColumn": [379, 379],  # mapped items of the column types
+        "IfcWallStandardCase": [296, 296],
+        "IfcWall": [0, 0],
+        "IfcSlab": [69, 69],
+        "IfcFooting": [105, 106],
+        "IfcPile": [146, 146],
+        "IfcOpeningElement": [1284, 1284],
+        "IfcBuildingElementProxy": [1, 21],  # the origin marker, a mapped block
+    }
+    assert clipped == 11 + 20  # clipped beams and walls
 
 
 def test_the_attributes_set_holds_the_predefined_type(sixty5_structural: pl.DataFrame) -> None:

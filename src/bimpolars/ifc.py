@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import warnings
 from collections.abc import Iterator, Sequence
 from typing import Any, cast
@@ -27,6 +28,7 @@ except ImportError as error:
 
 from bimpolars.crs import LinearUnit, engineering_crs
 from bimpolars.frame import NATIVE_GEOM_DTYPE, model_frame
+from bimpolars.lightbim import IFC_FORMAT, IFC_MEDIA_TYPE, Extrusion
 from bimpolars.mesh import UNSTYLED, UNSTYLED_RGBA, SourceMesh, Style, mesh_frame, styled_mesh
 from bimpolars.properties import ATTRIBUTES_PSET, ELEVATION_KEY, NAME_KEY, properties_series
 
@@ -62,17 +64,13 @@ def read_ifc(
       ``attributes.PredefinedType`` the entity's predefined type (resolved through its type and
       ``ObjectType``) when it has one, which tells a base slab from a floor. A storey has its
       level in model coordinates in ``elevation``.
-    - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the ``IfcExtrudedAreaSolid``
-      items of the Body representation (mapped items resolved; a difference or intersection
-      reduced to its first operand, flagged ``clipped``; both operands of a union), each with
-      its placement in model coordinates, its profile as a 2D polygon, depth and direction.
-      The polygon approximates the IFC profile: an arc becomes straight segments of at most
-      11.25 degrees, and the ``FilletRadius`` of an I-shape profile is ignored.
-      Items of other kinds (breps, revolved or tapered sweeps) and profiles this reader cannot
-      outline are left out, so the list can describe part of a body; null when there is
-      nothing to list. The LightBIM
-      reduction (``bimpolars.with_lightbim``) takes the axis or
-      midplane of a member from it.
+    - ``native_geom``: ``bimpolars.NATIVE_GEOM_DTYPE``, the geometry of the element as the IFC
+      describes it: one shape per representation. ``role`` is the RepresentationIdentifier in
+      lower case (``body``, ``axis``, ``footprint``), ``data`` a small IFC file whose entity
+      ``#1`` is the representation, in the schema and the units of the source, and ``matrix``
+      the placement of the product in model coordinates. Colors aren't in it: the ``mesh`` has
+      them. Null for a product without a representation. The LightBIM reduction
+      (``bimpolars.with_lightbim``) takes the axis or midplane of an extruded member from it.
     - ``mesh``: a ``bimpolars.Mesh``, one primitive per surface style. A primitive's material is
       named after its IfcSurfaceStyle, or ``IfcSurfaceStyle-<step id>`` when that has no name;
       faces without any surface style get a null name and ifcopenshell's gray. Two surface
@@ -108,7 +106,7 @@ def read_ifc(
         _properties(product) | {ELEVATION_KEY: elevation}
         for product, elevation in zip(products, elevations, strict=True)
     ]
-    native_geom = _native_geoms(products)
+    native_geom = _native_geoms(model, products)
     # Rows without a shape get a null mesh and bbox. The shapes are keyed by STEP id, so two
     # products that share a GlobalId (it happens) each keep their own mesh.
     shape_index = {step_id: position for position, step_id in enumerate(shapes["step_id"])}
@@ -209,19 +207,132 @@ def _properties(product: ifcopenshell.entity_instance) -> dict[str, Any]:
     return properties
 
 
-def _native_geoms(products: Sequence[ifcopenshell.entity_instance]) -> pl.Series:
-    """The ``native_geom`` column: the extruded area solids of every product's body."""
-    return pl.Series(
-        "native_geom", [_sweeps(product) for product in products], dtype=NATIVE_GEOM_DTYPE
+def _native_geoms(
+    model: ifcopenshell.file, products: Sequence[ifcopenshell.entity_instance]
+) -> pl.Series:
+    """The ``native_geom`` column: every shape representation of every product."""
+    shape_file = _ShapeFile(model)
+    source = {"media_type": IFC_MEDIA_TYPE, "format": f"{IFC_FORMAT}{model.schema.lower()}"}
+    rows: list[list[dict[str, Any]] | None] = []
+    for product in products:
+        representations = product.Representation.Representations if product.Representation else ()
+        if not representations:
+            rows.append(None)
+            continue
+        placement = (
+            ifcopenshell.util.placement.get_local_placement(product.ObjectPlacement)
+            if product.ObjectPlacement is not None
+            else np.eye(4)
+        )
+        matrix = placement.astype(float).ravel(order="F").tolist()
+        rows.append(
+            [
+                {
+                    "role": (representation.RepresentationIdentifier or "").lower() or None,
+                    **source,
+                    "data": shape_file.write(representation),
+                    "matrix": matrix,
+                }
+                for representation in representations
+            ]
+        )
+    return pl.Series("native_geom", rows, dtype=NATIVE_GEOM_DTYPE)
+
+
+class _ShapeFile:
+    """Writes one shape representation of a model as a small IFC file of its own.
+
+    Entity ``#1`` is the representation. The project follows with its contexts and units, then
+    what the representation refers to. The lines are the model's own, numbered anew in the order
+    of the references, so that two products with the same shape get the same bytes. The owner
+    history of the project is left out: it names people, and would be repeated for every shape.
+    """
+
+    def __init__(self, model: ifcopenshell.file) -> None:
+        self._model = model
+        self._numbers: dict[int, int] = {}
+        lines = []
+        for project in model.by_type("IfcProject")[:1]:
+            contexts, units = project.RepresentationContexts or (), project.UnitsInContext
+            shared = [
+                entity
+                for part in (*contexts, *([units] if units else []))
+                for entity in self._referenced(part, self._numbers)
+            ]
+            # 1 is the representation and 2 the project
+            self._numbers = {entity.id(): n for n, entity in enumerate(shared, start=3)}
+            references = ",".join(f"#{self._numbers[context.id()]}" for context in contexts)
+            lines.append(
+                f"#2=IFCPROJECT('{project.GlobalId}',$,$,$,$,$,$,({references}),"
+                f"{f'#{self._numbers[units.id()]}' if units else '$'});"
+            )
+            lines += [_renumbered(entity, self._numbers) for entity in shared]
+        self._head = (
+            "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\n"
+            "FILE_NAME('','',(''),(''),'','','');\n"
+            f"FILE_SCHEMA(('{model.schema_identifier}'));\nENDSEC;\nDATA;\n"
+        )
+        self._project = "".join(f"{line}\n" for line in lines)
+
+    def write(self, representation: ifcopenshell.entity_instance) -> bytes:
+        """The file of one representation."""
+        entities = self._referenced(representation, self._numbers)
+        first = len(self._numbers) + 3
+        numbers = self._numbers | {
+            entity.id(): n for n, entity in enumerate(entities[1:], start=first)
+        }
+        numbers[representation.id()] = 1
+        shape, *rest = [_renumbered(entity, numbers) for entity in entities]
+        body = "".join(f"{line}\n" for line in rest)
+        text = f"{self._head}{shape}\n{self._project}{body}ENDSEC;\nEND-ISO-10303-21;\n"
+        return text.encode("ascii")  # STEP escapes every other character
+
+    def _referenced(
+        self, entity: ifcopenshell.entity_instance, known: dict[int, int]
+    ) -> list[ifcopenshell.entity_instance]:
+        """The entity and what it refers to, once each, without those that are ``known``."""
+        found: dict[int, ifcopenshell.entity_instance] = {}
+        for other in self._model.traverse(entity):
+            # an entity without a number is a value inside another, such as IFCLABEL('x')
+            if other.id() and other.id() not in known:
+                found.setdefault(other.id(), other)
+        return list(found.values())
+
+
+_STEP_TOKEN = re.compile(r"'(?:[^']|'')*'|#(\d+)")
+"""A text or a reference in a line of a STEP file: a text can contain a ``#12`` of its own."""
+
+
+def _renumbered(entity: ifcopenshell.entity_instance, numbers: dict[int, int]) -> str:
+    """The line of an entity in a STEP file, with other numbers."""
+    return (
+        _STEP_TOKEN.sub(
+            lambda token: token[0] if token[1] is None else f"#{numbers[int(token[1])]}",
+            str(entity.to_string(True)),  # escaped as in a file, which str(entity) is not
+        )
+        + ";"
     )
 
 
-def _sweeps(product: ifcopenshell.entity_instance) -> list[dict[str, Any]] | None:
-    """The sweeps of one product as ``bimpolars.SWEEP_DTYPE`` rows; None without any."""
-    if not product.Representation:
-        return None
-    sweeps = []
-    for matrix, item, clipped in _body_items(product):
+def extrusions(data: bytes) -> list[Extrusion]:
+    """The extruded solids in one shape that ``read_ifc`` stored in ``native_geom``.
+
+    Mapped items are resolved. A difference or an intersection is reduced to its first operand,
+    the solid before anything was cut away, and a union gives both of its operands. Other solids
+    (B-reps, revolved or tapered solids) and profiles that ``_profile_outline`` can't outline
+    are left out.
+
+    Args:
+        data (bytes): The ``data`` of a shape: an IFC file whose entity ``#1`` is the
+            representation.
+
+    Returns:
+        list[Extrusion]: The extrusions, placed in the coordinates of ``data``.
+    """
+    found = []
+    # entities don't keep their file alive, so it needs a name of its own
+    file = ifcopenshell.file.from_string(data.decode("ascii"))
+    for matrix, item, clipped in _items(file.by_id(1).Items, np.eye(4)):
         if not item.is_a("IfcExtrudedAreaSolid"):
             continue
         try:
@@ -237,43 +348,15 @@ def _sweeps(product: ifcopenshell.entity_instance) -> list[dict[str, Any]] | Non
         placement = matrix
         if item.Position is not None:
             placement = matrix @ ifcopenshell.util.placement.get_axis2placement(item.Position)
-        sweeps.append(
-            {
-                "type": item.is_a(),
-                "placement": placement.astype(float).ravel().tolist(),
-                "profile": shapely.to_wkb(outline, flavor="iso"),
-                "profile_type": item.SweptArea.is_a(),
-                "profile_name": item.SweptArea.ProfileName,
-                "depth": float(item.Depth),
-                "direction": (direction / length).tolist(),
-                "clipped": clipped,
-            }
+        found.append(
+            Extrusion(
+                placement=placement.astype(float),
+                profile=outline,
+                vector=direction / length * float(item.Depth),
+                clipped=clipped,
+            )
         )
-    return sweeps or None
-
-
-def _body_items(
-    product: ifcopenshell.entity_instance,
-) -> Iterator[tuple[np.ndarray[Any, Any], ifcopenshell.entity_instance, bool]]:
-    """Yields the items of a product's Body representation with their placement.
-
-    Mapped items are resolved and boolean results are taken apart: a difference (a clipping)
-    or an intersection is reduced to its first operand, the solid before anything was cut
-    away, and a union gives both of its operands.
-
-    Returns:
-        Iterator[tuple]: The matrix from the item's coordinates to model coordinates, the item,
-        and whether a boolean result was reduced, one item at a time.
-    """
-    placement = (
-        ifcopenshell.util.placement.get_local_placement(product.ObjectPlacement)
-        if product.ObjectPlacement is not None
-        else np.eye(4)
-    )
-    for representation in product.Representation.Representations:
-        if representation.RepresentationIdentifier != "Body":
-            continue
-        yield from _items(representation.Items, placement)
+    return found
 
 
 def _items(

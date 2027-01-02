@@ -52,9 +52,8 @@ Struct) with shapely and pyproj, and label the result with the target CRS.
   `features._clamp_xy`, which clips x and y and keeps z (`shapely.transform` drops z unless
   `include_z=True`).
 - It nulls `native_geom` when the transformation is not affine over the model, and otherwise
-  composes the 4x4 matrix of `affine_transformation` onto each sweep's `placement`
-  (`geobim._place_sweeps`): the matrix carries the unit scale, so the profile and the depth
-  stay in the sweep's own unit.
+  composes the 4x4 matrix of `affine_transformation` onto each shape's `matrix`
+  (`geobim._place_shapes`), unit scale included. `data` never changes.
 - `lightbim_qa.deviation` is a length: `geobim._scale_deviations` scales it by the matrix's
   cube-root determinant, or nulls it when there is no matrix.
 - Targets have three axes (`EPSG:7415`, never `EPSG:28992`): the model's unit becomes the

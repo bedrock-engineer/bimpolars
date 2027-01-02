@@ -75,8 +75,6 @@ six numbers, so a computer can search through many boxes quickly.
 A solid that you get by pushing a flat profile along a straight line, such as the I-shape of a steel beam
 over the length of that beam.
 
-In the code it's called a sweep, as in `SWEEP_DTYPE`.
-
 ### Footprint
 
 The outline of an element seen from above, as a flat polygon that can have holes and separate parts.

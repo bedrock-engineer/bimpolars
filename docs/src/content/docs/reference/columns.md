@@ -13,7 +13,7 @@ optional, and you can add your own.
 | [`parent_id`](#parent_id) | The `id` of the element that it's part of | `String` | the readers |
 | [`class`](#class) | What the element is | `Categorical` | the readers |
 | [`properties`](#properties) | Everything else that is known about it | `Map` | the readers |
-| [`native_geom`](#native_geom) | The geometry in the format it was delivered in | `List` | [`read_ifc`](api.md#read_ifc) |
+| [`native_geom`](#native_geom) | The geometry in the format it was delivered in | `List` | [`read_ifc`](api.md#read_ifc), [`read_speckle`](api.md#read_speckle) with a bundle |
 | [`mesh`](#mesh) | The shape as triangles | `bimpolars.Mesh` | the readers |
 | [`bbox`](#bbox) | The box around the mesh | `geopolars.BoxXYZ` | the readers |
 | [`footprint`](#footprint) | The outline in plan | `geopolars.MultiPolygonXYZ` | [`with_footprint`](api.md#with_footprint) |
@@ -73,25 +73,23 @@ Every value has three fields, and one of them is filled:
 ## native_geom
 
 The geometry of the element in the format it was delivered in. For an element from an IFC file, that's IFC.
+For an element from a [Speckle bundle](glossary.md#speckle-bundle), it's SGEO, Speckle's binary geometry
+format. Without a bundle, `read_speckle` leaves the column empty.
 
-:::caution[It doesn't store that format yet]
-For now, the column holds a list of [extrusions](glossary.md#extrusion), which `read_ifc` makes from the
-extrusions in the IFC file. Other kinds of solids are left out, so the list can describe only a part of
-the element. `read_speckle` leaves the column empty.
-:::
-
-Each extrusion has these fields:
+It's a list, because a source can describe one element with more than one shape: a beam in an IFC file
+can have a solid and the line along its length, and a Speckle bundle can build one element from several
+meshes. Each shape has these fields:
 
 | Field | Type | What it holds |
 |---|---|---|
-| `type` | `String` | The kind of solid in the source, `IfcExtrudedAreaSolid` |
-| `placement` | `Array(Float64, 16)` | The 4x4 matrix from the extrusion's own coordinates to the BIM CRS, row by row |
-| `profile` | `Binary` | The profile as a 2D WKB polygon, in which arcs are short straight segments |
-| `profile_type` | `String` | The IFC class of the profile, such as `IfcRectangleProfileDef` |
-| `profile_name` | `String` | The name of the profile in the source |
-| `depth` | `Float64` | The length of the extrusion, in its own coordinates |
-| `direction` | `Array(Float64, 3)` | The direction of the extrusion, as a vector of length 1 in its own coordinates |
-| `clipped` | `Boolean` | True when the source cuts something off the extrusion afterwards, so that it's bigger than the element |
+| `role` | `String` | What the shape is for in the source, such as `body` for the solid or `axis` for the line along a beam |
+| `media_type` | `String` | How to read `data`, as an [IANA media type](https://www.iana.org/assignments/media-types/media-types.xhtml). For IFC it's `application/p21`, and for SGEO, which has no media type of its own, `application/octet-stream` |
+| `format` | `String` | What `data` is, as who defines the format and its name, such as `buildingsmart/ifc4` or `speckle/sgeo` |
+| `data` | `Binary` | The shape itself. For IFC it's a small IFC file in which `#1` is the shape, and for a Speckle bundle the unchanged SGEO |
+| `matrix` | `Array(Float64, 16)` | The 4x4 matrix from the coordinates and the length unit of `data` to the BIM CRS, column by column |
+
+[Get the original geometry back](../guides/ifc.md#get-the-original-geometry-back) shows how to open `data`
+from an IFC file, and [the Speckle guide](../guides/speckle.md#get-the-original-geometry-back) from a bundle.
 
 ## mesh
 

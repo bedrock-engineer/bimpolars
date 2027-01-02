@@ -18,6 +18,7 @@ import shapely.errors
 
 from bimpolars import (
     MESH_DTYPE,
+    NATIVE_GEOM_DTYPE,
     Mesh,
     data,
     prop,
@@ -173,7 +174,7 @@ def test_columns_and_crs(arch: pl.DataFrame) -> None:
     assert isinstance(frame.schema["mesh"], Mesh)
     assert frame.schema["mesh"].ext_storage() == MESH_DTYPE
     assert isinstance(frame.schema["bbox"], geo.BoxXYZ)
-    assert frame.schema["native_geom"] == pl.Null
+    assert frame.schema["native_geom"] == NATIVE_GEOM_DTYPE
     assert bim_projjson(arch)["type"] == "EngineeringCRS"
     assert bim_projjson(arch)["name"] == "advanced_sample_project_arch model coordinates"
     assert bim_projjson(arch)["datum"]["name"] == "Revit project base point"
