@@ -42,7 +42,6 @@ from bimpolars.features import _clamp_xy
 from bimpolars.frame import (
     BBOX_DTYPE,
     NATIVE_GEOM_DTYPE,
-    SWEEP_DTYPE,
     bim_crs,
     bim_crs_text,
     with_bim_crs,
@@ -301,17 +300,15 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
     too large for that (``ELEMENT_TOLERANCE``). A mesh never goes to a geographic CRS: no
     viewer draws a mesh in degrees.
 
-    ``native_geom``, the sweeps a reader placed in the BIM CRS
-    (``bimpolars.NATIVE_GEOM_DTYPE``), survives only an affine transformation (to the
-    ``compound_crs`` of a ``georeferenced_bim_crs``, for example): the matrix of
-    ``affine_transformation`` is composed onto every sweep's ``placement``, scale
-    included, so that the profile and the depth stay in the sweep's own coordinates. The
-    column is nulled when the transformation is not affine within ``AFFINE_TOLERANCE``
-    over the model's extent (and at least a kilometre), as it is to a geographic, geocentric
-    or differently projected CRS. ``lightbim_qa.deviation``, a length, follows the change of
-    unit the same way: it is scaled by the matrix's linear scale (the cube root of the
-    determinant of its 3x3 part, exact for the similarity of a georeferenced BIM CRS), and
-    nulled when the transformation is not affine.
+    ``native_geom`` (``bimpolars.NATIVE_GEOM_DTYPE``) survives only an affine transformation (to
+    the ``compound_crs`` of a ``georeferenced_bim_crs``, for example): the matrix of
+    ``affine_transformation`` is composed onto the ``matrix`` of every shape, scale included,
+    and the ``data`` of the shape stays as the source gave it. The column is nulled when the
+    transformation is not affine within ``AFFINE_TOLERANCE`` over the model's extent (and at
+    least a kilometre), as it is to a geographic, geocentric or differently projected CRS.
+    ``lightbim_qa.deviation``, a length, follows the change of unit the same way: it is scaled by
+    the matrix's linear scale (the cube root of the determinant of its 3x3 part, exact for the
+    similarity of a georeferenced BIM CRS), and nulled when the transformation is not affine.
 
     A model without rows comes back in ``crs``: it has no coordinates to move. A plain
     engineering CRS is not georeferenced, so pyproj knows no transformation from it:
@@ -376,7 +373,7 @@ def to_crs(bimdf: pl.DataFrame, crs: CRSLike) -> pl.DataFrame:
         if matrix is None:
             columns.append(pl.Series("native_geom", [None] * len(frame), dtype=pl.Null))
         elif frame.schema["native_geom"] == NATIVE_GEOM_DTYPE:
-            columns.append(_place_sweeps(frame["native_geom"], matrix))
+            columns.append(_place_shapes(frame["native_geom"], matrix))
         elif frame.schema["native_geom"] != pl.Null:
             raise TypeError(
                 f"native_geom has the dtype {frame.schema['native_geom']}, not "
@@ -416,51 +413,23 @@ def _scale_deviations(
     )["lightbim_qa"]
 
 
-def _place_sweeps(
+def _place_shapes(
     native_geom: pl.Series, matrix: np.ndarray[Any, np.dtype[np.float64]]
 ) -> pl.Series:
-    """Composes an affine matrix onto the ``placement`` of every sweep of a ``native_geom``.
+    """Composes an affine matrix onto the ``matrix`` of every shape of a ``native_geom``.
 
-    The other fields stay: the profile and the depth are in the sweep's own coordinates, and
-    the composed placement, scale and all, takes them to the target CRS.
+    The other fields stay: the ``data`` of a shape is in coordinates of its own.
     """
-    exploded = pl.DataFrame(
-        {"row": np.arange(len(native_geom)), "sweep": native_geom.alias("sweep")}
-    ).explode("sweep")
-    placements = exploded["sweep"].struct.field("placement")
-    present = placements.is_not_null().to_numpy()
-    values = np.full((len(exploded), 16), np.nan)
-    if present.any():
-        old = placements.drop_nulls().to_numpy().reshape(-1, 4, 4)
-        values[present] = (matrix[None, :, :] @ old).reshape(-1, 16)
-    placed = pl.Series("placement", values, dtype=pl.Array(pl.Float64, 16))
-    sweep = pl.col("sweep")
-    rebuilt = exploded.with_columns(
-        pl.when(sweep.is_null())
-        .then(None)
-        .otherwise(
-            pl.struct(
-                [
-                    placed if field.name == "placement" else sweep.struct.field(field.name)
-                    for field in SWEEP_DTYPE.fields
-                ]
-            )
-        )
-        .cast(SWEEP_DTYPE)
-        .alias("sweep")
+
+    def compose(matrices: pl.Series) -> pl.Series:
+        # stored column by column, so as the transpose: (M @ A).T = A.T @ M.T
+        placed = matrices.to_numpy().reshape(-1, 4, 4) @ matrix.T
+        return pl.Series(placed.reshape(-1, 16), dtype=matrices.dtype)
+
+    shape = pl.element().struct
+    return native_geom.list.eval(
+        shape.with_fields(shape.field("matrix").map_batches(compose, pl.Array(pl.Float64, 16)))
     )
-    # Exploding a null or empty list gives one null row, so every row has a group; the rows
-    # that were null stay null, instead of becoming empty lists
-    grouped = rebuilt.group_by("row", maintain_order=True).agg(pl.col("sweep").drop_nulls())
-    return pl.DataFrame(
-        {"was": native_geom.alias("was"), "now": grouped["sweep"].alias("now")}
-    ).select(
-        pl.when(pl.col("was").is_null())
-        .then(None)
-        .otherwise(pl.col("now"))
-        .cast(NATIVE_GEOM_DTYPE)
-        .alias("native_geom")
-    )["native_geom"]
 
 
 def with_geog(bimdf: pl.DataFrame) -> pl.DataFrame:
@@ -522,7 +491,7 @@ def affine_transformation(
     affine when no corner strays more than ``AFFINE_TOLERANCE`` metres from the fit; a
     geographic or geocentric target never is. The matrix carries the change of unit: from a
     model in millimetres to EPSG:7415 its linear part has a scale of 0.001, which is why
-    ``to_crs`` composes it onto a sweep's ``placement`` rather than onto its profile.
+    ``to_crs`` composes it onto the ``matrix`` of a native shape.
 
     Args:
         bimdf (pl.DataFrame): The model, a BIM DataFrame.
