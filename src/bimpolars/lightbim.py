@@ -15,7 +15,7 @@ plane it bears on, anything else to its footprint at the height of its centre of
 - ``lightbim_qa`` (``QA_DTYPE``): ``rule``, which decided the member (``kind``, the
   caller's expression; ``class``, the table ``CLASSES``; ``shape``, the box test),
   ``source``, what placed the reduction (``extrusion`` from ``native_geom``, with
-  ``, cuts ignored`` when the source clipped the sweep, or ``mesh``), and ``deviation``, the
+  ``, cuts ignored`` when the source clipped the extrusion, or ``mesh``), and ``deviation``, the
   farthest any vertex of the mesh lies from the reduction's axis or plane, in CRS units: half
   the diagonal of a curve member's section, the half-thickness of a slab, the height of a
   footing above its bearing level, a mass's farthest vertex from its centre of gravity's height.
@@ -25,15 +25,17 @@ The member comes from, in order: the ``kind`` expression the caller passes, the 
 of an upright box and the box around the mesh's principal axes, which is a surface when its
 smallest extent is ``SLENDERNESS`` times smaller than the middle one (the plate test), else
 a curve when the middle extent is that much smaller than the largest (the line test), else a
-mass. The geometry's axis or plane comes from the element's native sweep when ``native_geom``
-has one (the centroid line of the profile, or its midplane), else from the box; its extent
-always comes from the mesh, so that a clipped sweep ends where the element ends and a wall with
+mass. The geometry's axis or plane comes from the extrusion in the IFC that ``native_geom`` holds,
+when it has one (the centroid line of the profile, or its midplane), else from the box; its extent
+always comes from the mesh, so that a clipped extrusion ends where the element ends and a wall with
 openings gets its holes.
 """
 
 from __future__ import annotations
 
+import functools
 import math
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import geopolars as geo
@@ -181,6 +183,26 @@ line (a pile exported as a footing) becomes a ``curve`` with the role ``pile``; 
 """
 
 
+IFC_MEDIA_TYPE = "application/p21"
+"""The ``media_type`` of a native shape in IFC: a STEP file."""
+
+IFC_FORMAT = "buildingsmart/"
+"""How the ``format`` of a native shape in IFC starts: ``buildingsmart/ifc2x3``."""
+
+
+class Extrusion(NamedTuple):
+    """A profile extruded along a vector, read from a native shape."""
+
+    placement: _Floats
+    """The 4x4 matrix from the profile's plane to the coordinates of the shape."""
+    profile: shapely.Polygon
+    """The outline, in which arcs are short straight segments."""
+    vector: _Floats
+    """The direction times the depth."""
+    clipped: bool
+    """Whether the source cut the solid afterwards, so that the extrusion is the larger one."""
+
+
 def with_lightbim(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.DataFrame:
     """Adds LightBIM: every element as a line or a plane, for structural analysis.
 
@@ -214,6 +236,7 @@ def with_lightbim(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.Dat
         ValueError: If ``kind`` gives a member or a role that is not in ``MEMBERS`` or ``ROLES``.
         TypeError: If ``kind`` evaluates to something other than a Struct or a String.
         TypeError: If ``native_geom`` has another layout than ``bimpolars.NATIVE_GEOM_DTYPE``.
+        ImportError: If ``native_geom`` holds IFC and ifcopenshell isn't installed.
     """
     crs = bim_crs_text(bimdf)
     frame = bimdf
@@ -225,7 +248,8 @@ def with_lightbim(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.Dat
     load_bearing = decided["load_bearing"].to_list()
     rules = decided["rule"].to_list()
     skip = decided["skip"].to_numpy()
-    sweeps = _sweeps(frame)
+    bodies = _body_files(frame)
+    extrusions = _Extrusions() if bodies is not None else None
     arrays = mesh_arrays(frame["mesh"])
 
     geometries: list[bytes | None] = [None] * len(frame)
@@ -241,7 +265,7 @@ def with_lightbim(bimdf: pl.DataFrame, *, kind: pl.Expr | None = None) -> pl.Dat
             members[row],
             roles[row],
             rules[row],
-            sweeps[row] if sweeps is not None else None,
+            functools.partial(extrusions.largest, bodies[row]) if extrusions and bodies else None,
         )
         geometries[row] = shapely.to_wkb(reduction.geometry, flavor="iso")
         kinds[row] = {
@@ -295,9 +319,12 @@ def _reduce(
     member: str | None,
     role: str | None,
     rule: str,
-    sweep: dict[str, Any] | None,
+    read_extrusion: Callable[[], Extrusion | None] | None,
 ) -> _Reduction:
-    """Reduces one mesh to its LightBIM feature."""
+    """Reduces one mesh to its LightBIM feature.
+
+    ``read_extrusion`` reads the element's extrusion, which only a curve or a surface needs.
+    """
     low, high = vertices.min(axis=0), vertices.max(axis=0)
     box: _Box | None = None
     line: _Line | None = None
@@ -316,10 +343,11 @@ def _reduce(
             member, role, rule = "curve", "pile", "shape"
             shape_line = _Line(box.centre, axis)
     if member in ("curve", "surface"):
-        if sweep is not None:
-            line = _sweep_line(sweep, member)
+        extrusion = read_extrusion() if read_extrusion else None
+        if extrusion is not None:
+            line = _extrusion_line(extrusion, member)
             if line is not None:
-                source = "extrusion, cuts ignored" if sweep["clipped"] else "extrusion"
+                source = "extrusion, cuts ignored" if extrusion.clipped else "extrusion"
         if line is None:
             line = shape_line or _box_line(box or _tightest_box(vertices), member, role)
     if member == "curve":
@@ -511,8 +539,8 @@ def _load_bearing(frame: pl.DataFrame) -> pl.Series:
     return rows.join(said, on="row", how="left", maintain_order="left")["sourced"]
 
 
-def _sweeps(frame: pl.DataFrame) -> list[dict[str, Any] | None] | None:
-    """Per row, the largest sweep of ``native_geom`` (by profile area times depth), if any."""
+def _body_files(frame: pl.DataFrame) -> list[list[dict[str, Any]] | None] | None:
+    """Per row, the shapes of ``native_geom`` that are an IFC body, if it has the column."""
     if "native_geom" not in frame.columns or frame.schema["native_geom"] == pl.Null:
         return None
     if frame.schema["native_geom"] != NATIVE_GEOM_DTYPE:
@@ -520,45 +548,76 @@ def _sweeps(frame: pl.DataFrame) -> list[dict[str, Any] | None] | None:
             f"native_geom has the dtype {frame.schema['native_geom']}, not "
             "bimpolars.NATIVE_GEOM_DTYPE; the LightBIM reduction reads only that layout"
         )
-    largest: list[dict[str, Any] | None] = []
-    for sweeps in frame["native_geom"].to_list():
-        if not sweeps:
-            largest.append(None)
-            continue
-        best, best_volume = None, -1.0
-        for sweep in sweeps:
-            volume = abs(shapely.from_wkb(sweep["profile"]).area * sweep["depth"])
-            if volume > best_volume:
-                best, best_volume = sweep, volume
-        largest.append(best)
-    return largest
+    shape = pl.element().struct
+    bodies = frame["native_geom"].list.eval(
+        pl.element().filter(
+            (shape.field("role") == "body")
+            & (shape.field("media_type") == IFC_MEDIA_TYPE)
+            & shape.field("format").str.starts_with(IFC_FORMAT)
+        )
+    )
+    if not bodies.list.len().sum():
+        return None
+    return bodies.to_list()
 
 
-def _sweep_line(sweep: dict[str, Any], member: str) -> _Line | None:
-    """The axis of a curve member or the midplane of a surface, from its sweep.
+class _Extrusions:
+    """Reads the extrusions in the IFC bodies of ``native_geom``, each distinct body once."""
 
-    The axis of a curve member is the sweep direction through the profile's centroid. Only a
+    def __init__(self) -> None:
+        try:
+            from bimpolars.ifc import extrusions
+        except ImportError as error:
+            raise ImportError(
+                "with_lightbim reads the extrusions in native_geom with ifcopenshell: install "
+                "the extra bimpolars[ifc], or drop the native_geom column to take every axis and "
+                "midplane from the mesh"
+            ) from error
+        self._read = functools.cache(extrusions)
+
+    def largest(self, bodies: list[dict[str, Any]] | None) -> Extrusion | None:
+        """The largest extrusion (by profile area times depth) of a row, in the BIM CRS."""
+        placed = [
+            extrusion._replace(placement=_matrix(body["matrix"]) @ extrusion.placement)
+            for body in bodies or ()
+            for extrusion in self._read(body["data"])
+        ]
+        return max(
+            placed,
+            key=lambda e: abs(e.profile.area * float(np.linalg.norm(e.vector))),
+            default=None,
+        )
+
+
+def _matrix(values: list[float]) -> _Floats:
+    """A 4x4 matrix from its 16 values, stored column by column."""
+    return np.array(values, dtype=float).reshape(4, 4, order="F")
+
+
+def _extrusion_line(solid: Extrusion, member: str) -> _Line | None:
+    """The axis of a curve member or the midplane of a surface, from its extrusion.
+
+    The axis of a curve member is the extrusion direction through the profile's centroid. Only a
     beam extruded across its width, whose profile is its side view (a slender profile,
     ``SLENDERNESS`` times longer than it is wide and than the depth), gets the profile's
     long axis at mid-depth instead; a short stub keeps its extrusion as the axis. The normal
-    of a surface is the sweep direction when the extrusion is no longer than the profile's
+    of a surface is the extrusion direction when the extrusion is no longer than the profile's
     short side (a slab), else the profile's short axis (a wall); the plane passes through the
-    middle of the sweep.
+    middle of the extrusion.
 
     Returns:
         _Line | None: None when the profile is degenerate.
     """
-    placement = np.asarray(sweep["placement"], dtype=float).reshape(4, 4)
-    profile = shapely.from_wkb(sweep["profile"])
+    placement, profile = solid.placement, solid.profile
     if profile.is_empty or profile.area == 0.0:
         return None
     linear = placement[:3, :3]
-    extrusion = linear @ (np.asarray(sweep["direction"], dtype=float) * float(sweep["depth"]))
+    extrusion = linear @ solid.vector
     length = float(np.linalg.norm(extrusion))
     if length == 0.0:
         return None
     envelope = shapely.oriented_envelope(profile)
-    if envelope.geom_type != "Polygon":
+    if not isinstance(envelope, shapely.Polygon):
         return None
     corners = np.asarray(envelope.exterior.coords)[:4]
     edges = np.roll(corners, -1, axis=0) - corners

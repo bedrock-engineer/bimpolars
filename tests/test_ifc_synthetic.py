@@ -2,6 +2,8 @@
 do not cover (metres, a nameless style with transparency, a storey placed at z = 0 with its
 level in Elevation, an element in no container, a space, an IfcMapConversion)."""
 
+from pathlib import Path
+
 import ifcopenshell
 import ifcopenshell.api.aggregate
 import ifcopenshell.api.context
@@ -23,11 +25,12 @@ from bimpolars import (
     prop,
     read_ifc,
     unnest_properties,
+    write_parquet,
 )
 from bimpolars.crs import as_linear_unit
 from bimpolars.frame import bim_projjson
-from bimpolars.ifc import _items, _profile_outline
-from tests.synthetic import mesh_rows, run_without
+from bimpolars.ifc import _items, _profile_outline, _ShapeFile
+from tests.synthetic import box, extruded, mesh_rows, model, run_without
 
 
 @pytest.fixture(scope="module")
@@ -213,3 +216,43 @@ def test_the_core_imports_without_ifcopenshell() -> None:
         "bimpolars.ifc needs ifcopenshell: install the extra bimpolars[ifc]",
     ]
     assert read_ifc.__module__ == "bimpolars.ifc"
+
+
+def test_a_shape_file_keeps_texts_and_repeats() -> None:
+    f = ifcopenshell.file(schema="IFC4")
+    context = f.createIfcGeometricRepresentationContext(None, "Model", 3)
+    f.createIfcProject("0YvctVUKr0kugbFTf53O9L", RepresentationContexts=[context])
+
+    def representation() -> ifcopenshell.entity_instance:
+        # a text with a quote and a reference look-alike, and a character that STEP escapes
+        area = f.createIfcCircleProfileDef("AREA", "pile #1 'ø600'", None, 300.0)
+        up = f.createIfcDirection((0.0, 0.0, 1.0))
+        solid = f.createIfcExtrudedAreaSolid(area, None, up, 9000.0)
+        return f.createIfcShapeRepresentation(context, "Body", "SweptSolid", [solid])
+
+    shape_file = _ShapeFile(f)
+    first, second = shape_file.write(representation()), shape_file.write(representation())
+    assert first == second
+    copy = ifcopenshell.file.from_string(first.decode())
+    (solid,) = copy.by_id(1).Items
+    assert solid.SweptArea.ProfileName == "pile #1 'ø600'"
+    assert solid.SweptArea.Radius == 300.0  # the circle itself, not a polygon
+    assert copy.by_type("IfcProject")[0].RepresentationContexts == (copy.by_id(1).ContextOfItems,)
+
+
+def test_lightbim_names_the_extra_that_reads_native_geom(tmp_path: Path) -> None:
+    column = {"id": "column", "class": "IfcColumn", "mesh": box(0, 0, 0, 500, 800, 3000)}
+    column["native_geom"] = [extruded(np.eye(4), shapely.box(0, 0, 500, 800), 3000)]
+    write_parquet(model([column]), tmp_path / "model.parquet")
+    lines = run_without(
+        "ifcopenshell",
+        "import bimpolars as bim\n"
+        f"bimdf = bim.read_parquet({str(tmp_path / 'model.parquet')!r})\n"
+        "try:\n"
+        "    bim.with_lightbim(bimdf)\n"
+        "except ImportError as error:\n"
+        "    print(error)\n"
+        "print(len(bim.with_lightbim(bimdf.drop('native_geom'))))\n",
+    )
+    assert "bimpolars[ifc], or drop the native_geom column" in lines[0]
+    assert lines[1] == "1"

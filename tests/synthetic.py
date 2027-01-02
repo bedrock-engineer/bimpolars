@@ -8,6 +8,8 @@ import subprocess
 import sys
 from typing import Any
 
+import ifcopenshell
+import ifcopenshell.guid
 import numpy as np
 import polars as pl
 import shapely
@@ -18,6 +20,7 @@ from bimpolars import (
     properties_series,
     set_crs,
 )
+from bimpolars.ifc import _ShapeFile
 from bimpolars.mesh import SourceMesh, Style, mesh_arrays, mesh_frame
 
 BOX_FACES = [
@@ -102,26 +105,31 @@ def translation(x: float, y: float, z: float) -> np.ndarray:
     return matrix
 
 
-def sweep(
-    placement: np.ndarray,
-    profile: shapely.Polygon,
-    depth: float,
-    *,
-    direction: tuple[float, float, float] = (0.0, 0.0, 1.0),
-    clipped: bool = False,
-    profile_type: str = "IfcArbitraryClosedProfileDef",
+def extruded(
+    placement: np.ndarray, profile: shapely.Polygon, depth: float, *, clipped: bool = False
 ) -> dict[str, Any]:
-    """One native sweep (bimpolars.SWEEP_DTYPE): a 2D profile extruded ``depth`` along
-    ``direction`` in the sweep's coordinates, placed by the 4x4 ``placement``."""
+    """A body of ``native_geom`` as read_ifc stores it: a 2D profile extruded ``depth`` along z,
+    placed by the 4x4 ``placement``, and cut by a plane far above it when ``clipped``."""
+    f = ifcopenshell.file(schema="IFC4")
+    origin = f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 0.0)))
+    context = f.createIfcGeometricRepresentationContext(None, "Model", 3, 1e-5, origin)
+    f.createIfcProject(ifcopenshell.guid.new(), RepresentationContexts=[context])
+    curve = f.createIfcPolyline([f.createIfcCartesianPoint(p) for p in profile.exterior.coords])
+    area = f.createIfcArbitraryClosedProfileDef("AREA", None, curve)
+    up = f.createIfcDirection((0.0, 0.0, 1.0))
+    solid = f.createIfcExtrudedAreaSolid(area, None, up, float(depth))
+    if clipped:
+        top = f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 3000.0)))
+        above = f.createIfcHalfSpaceSolid(f.createIfcPlane(top), False)
+        solid = f.createIfcBooleanClippingResult("DIFFERENCE", solid, above)
+    kind = "Clipping" if clipped else "SweptSolid"
+    representation = f.createIfcShapeRepresentation(context, "Body", kind, [solid])
     return {
-        "type": "IfcExtrudedAreaSolid",
-        "placement": np.asarray(placement, dtype=float).ravel().tolist(),
-        "profile": shapely.to_wkb(profile, flavor="iso"),
-        "profile_type": profile_type,
-        "profile_name": None,
-        "depth": float(depth),
-        "direction": [float(v) for v in direction],
-        "clipped": clipped,
+        "role": "body",
+        "media_type": "application/p21",
+        "format": "buildingsmart/ifc4",
+        "data": _ShapeFile(f).write(representation),
+        "matrix": np.asarray(placement, dtype=float).ravel(order="F").tolist(),
     }
 
 
@@ -129,7 +137,7 @@ def model(rows: list[dict[str, Any]]) -> pl.DataFrame:
     """A BIM DataFrame from rows with id, class, parent_id, elevation and mesh.
 
     A row may also carry ``name``, ``properties`` (a dict of property sets) and ``native_geom``
-    (a list of :func:`sweep`, the column is Null when no row does).
+    (a list of :func:`extruded`, the column is Null when no row does).
     """
     native_geom = [row.get("native_geom") for row in rows]
     frame = pl.DataFrame(

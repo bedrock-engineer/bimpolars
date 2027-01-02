@@ -19,8 +19,9 @@ structural-analysis members. It adds the `LIGHTBIM_COLUMNS` `lightbim`, `lightbi
 
 ## The geometry
 
-- The axis or plane comes from the largest sweep of `native_geom` ([ifc.md](ifc.md)), else from
-  the box. Curve: the extrusion through the profile centroid, unless the profile is a slender
+- The axis or plane comes from the largest extrusion in the IFC body of `native_geom`
+  ([ifc.md](ifc.md)), else from the box. `ifc.extrusions` reads it, once per distinct `data`, so a
+  frame with IFC in `native_geom` needs the `[ifc]` extra here; without it, `with_lightbim` raises. Curve: the extrusion through the profile centroid, unless the profile is a slender
   side view. Surface: the extrusion is the normal when no longer than the profile's short side,
   else the profile's short axis.
 - The extent always comes from the mesh: the curve spans the vertices' projection, a surface is

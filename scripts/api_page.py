@@ -67,7 +67,7 @@ GROUPS = {
         "lightbim.CLASSES",
     ],
     "Write glTF": ["element_meshes_glb", "triangles_glb"],
-    "Meshes and extrusions": [
+    "Meshes and native geometry": [
         "mesh.mesh_arrays",
         "mesh.MeshArrays",
         "Mesh",
@@ -76,7 +76,7 @@ GROUPS = {
         "MATERIAL_DTYPE",
         "BBOX_DTYPE",
         "NATIVE_GEOM_DTYPE",
-        "SWEEP_DTYPE",
+        "NATIVE_SHAPE_DTYPE",
     ],
     "Example models": [
         "data.fetch",

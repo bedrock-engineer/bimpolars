@@ -143,6 +143,48 @@ To see everything the beams have, give each property a column of its own:
 bim.unnest_properties(bimdf.filter(pl.col("class") == "IfcBeam"))
 ```
 
+## Get the original geometry back
+
+`mesh` is the shape as triangles, for drawing. `native_geom` keeps the geometry that the IFC file
+describes. It's a list, because an element can have more than one shape. A beam in this file has two:
+the solid, and the line along its length.
+
+```python
+beam = bimdf.filter(pl.col("class") == "IfcBeam").head(1)
+beam.select(pl.col("native_geom").explode()).unnest("native_geom").drop("data", "matrix")
+```
+
+```text
+shape: (2, 3)
+┌──────┬─────────────────┬──────────────────────┐
+│ role ┆ media_type      ┆ format               │
+│ ---  ┆ ---             ┆ ---                  │
+│ str  ┆ str             ┆ str                  │
+╞══════╪═════════════════╪══════════════════════╡
+│ axis ┆ application/p21 ┆ buildingsmart/ifc2x3 │
+│ body ┆ application/p21 ┆ buildingsmart/ifc2x3 │
+└──────┴─────────────────┴──────────────────────┘
+```
+
+`data` holds each shape as a small IFC file, in which `#1` is the shape. So ifcopenshell can open it.
+A round pile is a circle that is extruded, and the triangles of its `mesh` only approximate it:
+
+```python
+import ifcopenshell
+
+pile = bimdf.filter(pl.col("class") == "IfcPile").row(0, named=True)
+ifc = ifcopenshell.file.from_string(pile["native_geom"][0]["data"].decode())
+solid = ifc.by_id(1).Items[0]
+solid.SweptArea.is_a(), solid.SweptArea.Radius, solid.Depth
+```
+
+```text
+('IfcCircleProfileDef', 300.0, 27480.0)
+```
+
+The coordinates in `data` are those of the element itself. `matrix` puts the shape in its place in the
+BIM CRS, and is stored column by column, like the `matrix` of a [mesh](../meshes.md).
+
 ## Place it on earth
 
 The model has its own origin, so bimpolars doesn't know where it is yet. Moving it to the Dutch map

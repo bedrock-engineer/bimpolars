@@ -72,9 +72,7 @@ length unit. Once the model is placed, it's a [georeferenced BIM CRS](reference/
 
 ## What isn't in the code yet
 
-The bimpolars functions check that the geometry has one BIM CRS, but not that there's an `id`. `native_geom` doesn't store the delivered format yet: `read_ifc` converts
-each extrusion in the IFC file to a profile, as a polygon in which arcs are short straight segments, and the
-direction and length it's extruded in. Other solids are only in `mesh`, and `read_speckle` leaves `native_geom` empty.
+The bimpolars functions check that the geometry has one BIM CRS, but not that there's an `id`. `read_ifc` fills `native_geom`, but `read_speckle` still leaves it empty.
 The matrix to earth-centered
 coordinates (ECEF) can be calculated with `linearized_site_to_ecef`, but isn't stored with the BIM CRS
 ([issue 56](https://github.com/bedrock-engineer/bimpolars/issues/56)).
